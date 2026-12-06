@@ -1,0 +1,145 @@
+{
+  "TT_reference": "3af9c47f17ec5c1f75c0a40e7ca4f14f72d20664",
+  "archive_sha256": {
+    "common.tar.zst": "256586ecaea68886ce57942d83a86f82e6e1bc081badf6c9c9b70755f3456a41",
+    "gf180mcu_ocd_io.tar.zst": "662a617e51a14e4801ff73216a906e233ae802a29bb067bf582a7fad594a946e",
+    "GDS.zip": "c6f68649992f3cec311969e98b4d9f40fe38ef663e5a1f738cc86994b56a9390"
+  },
+  "member_sha256": {
+    "common.tar.zst:gf180mcuD/libs.tech/ngspice/design.ngspice": "7e222f050318388f37543a64fbd0be55cc15e4b93f57501a09f7c159c4c9e561",
+    "common.tar.zst:gf180mcuD/libs.tech/ngspice/sm141064.spice": "69a7ab877344a6d477fdd11440457f64e7ad88a624504a737a161da463de8bc8",
+    "common.tar.zst:gf180mcuD/.config/nodeinfo.json": "0ea0c472252bf04c5979204ef689cf66353a59d79d7ddab343e1d2da4b4a24e9",
+    "gf180mcu_ocd_io.tar.zst:gf180mcuD/libs.ref/gf180mcu_ocd_io/spice/gf180mcu_ocd_io.spice": "b2f09400e286a12bd8741a441320add35636ca78a1c3ac2cb46ece3942894667"
+  },
+  "corners": {
+    "ss": {
+      "status": "verified",
+      "temperature_C": "125",
+      "core_V": "3.00",
+      "io_V": "2.97",
+      "OE_50_V": "1.500",
+      "PAD_50_V": "1.485",
+      "release_band_A": "0.000297",
+      "sections": [
+        "ss",
+        "res_ss",
+        "diode_ss",
+        "moscap_ss"
+      ],
+      "model_dependencies": {
+        "ss": [
+          "nfet_03v3_s",
+          "pfet_03v3_s",
+          "nfet_06v0_t",
+          "pfet_06v0_t",
+          "nfet_06v0_nvt_t",
+          "noise_corner",
+          "fets_mm"
+        ],
+        "nfet_03v3_s": [],
+        "pfet_03v3_s": [],
+        "nfet_06v0_t": [],
+        "pfet_06v0_t": [],
+        "nfet_06v0_nvt_t": [],
+        "noise_corner": [],
+        "fets_mm": [],
+        "res_ss": [
+          "res",
+          "efuse",
+          "res_statistical_par"
+        ],
+        "res": [],
+        "efuse": [],
+        "res_statistical_par": [],
+        "diode_ss": [
+          "dio"
+        ],
+        "dio": [],
+        "moscap_ss": [
+          "moscap"
+        ],
+        "moscap": []
+      },
+      "draft_log": "RUN_2026-12-04_08-15-34/24-openroad-stapostpnr/nom_ss_125C_3v00/sta.log",
+      "core_and_pad_reads": [
+        "Reading cell library for the 'nom_ss_125C_3v00' corner at '/home/runner/work/tinytapeout-gf-26d/tinytapeout-gf-26d/.ciel/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__ss_125C_3v00.lib'\u2026",
+        "Reading cell library for the 'nom_ss_125C_3v00' corner at '/home/runner/work/tinytapeout-gf-26d/tinytapeout-gf-26d/.ciel/gf180mcuD/libs.ref/gf180mcu_ocd_io/lib/gf180mcu_ocd_io__ss_125C_2v97.lib'\u2026"
+      ],
+      "pad_lib_sha256": "f3e14150a9a48e5d1c5e3459ca69c4000be2c00d809a09f31652be4eb225b471",
+      "pad_lib_condition": "slow_slow",
+      "pad_lib_VDD_V": "2.97",
+      "pad_lib_DVDD_V": "2.97"
+    },
+    "ff": {
+      "status": "verified",
+      "temperature_C": "-40",
+      "core_V": "3.60",
+      "io_V": "3.63",
+      "OE_50_V": "1.800",
+      "PAD_50_V": "1.815",
+      "release_band_A": "0.000363",
+      "sections": [
+        "ff",
+        "res_ff",
+        "diode_ff",
+        "moscap_ff"
+      ],
+      "model_dependencies": {
+        "ff": [
+          "nfet_03v3_f",
+          "pfet_03v3_f",
+          "nfet_06v0_t",
+          "pfet_06v0_t",
+          "nfet_06v0_nvt_t",
+          "noise_corner",
+          "fets_mm"
+        ],
+        "nfet_03v3_f": [],
+        "pfet_03v3_f": [],
+        "nfet_06v0_t": [],
+        "pfet_06v0_t": [],
+        "nfet_06v0_nvt_t": [],
+        "noise_corner": [],
+        "fets_mm": [],
+        "res_ff": [
+          "res",
+          "efuse",
+          "res_statistical_par"
+        ],
+        "res": [],
+        "efuse": [],
+        "res_statistical_par": [],
+        "diode_ff": [
+          "dio"
+        ],
+        "dio": [],
+        "moscap_ff": [
+          "moscap"
+        ],
+        "moscap": []
+      },
+      "draft_log": "RUN_2026-12-04_08-15-34/24-openroad-stapostpnr/nom_ff_n40C_3v60/sta.log",
+      "core_and_pad_reads": [
+        "Reading cell library for the 'nom_ff_n40C_3v60' corner at '/home/runner/work/tinytapeout-gf-26d/tinytapeout-gf-26d/.ciel/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__ff_n40C_3v60.lib'\u2026",
+        "Reading cell library for the 'nom_ff_n40C_3v60' corner at '/home/runner/work/tinytapeout-gf-26d/tinytapeout-gf-26d/.ciel/gf180mcuD/libs.ref/gf180mcu_ocd_io/lib/gf180mcu_ocd_io__ff_n40C_3v63.lib'\u2026"
+      ],
+      "pad_lib_sha256": "6a257d47ef43807b1e3901061e996d7e8cb11bade3878672b5482800b7b17399",
+      "pad_lib_condition": "fast_fast",
+      "pad_lib_VDD_V": "3.63",
+      "pad_lib_DVDD_V": "3.63"
+    }
+  },
+  "nodeinfo_commit": {
+    "open_pdks": "1689ac3f2dc763876eaf967227c7dfe831b031ae",
+    "magic": "3f1747b1fb915358414da70659b82cecb0314be2"
+  },
+  "TT_template_sha256": "7a7849196dc707278e688505ed9f5f21a262eaee244c565564115abc8519bcae",
+  "image": "sha256:dfda59afc251e67062b87cb62fcdad7f6c312e0d68154ec68af56e204e198e30 linux/arm64",
+  "ngspice_version": "******\n** ngspice-42 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2023, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Mar 31 20:15:14 UTC 2024\n******",
+  "method_sha256": {
+    "README.md": "f57800ec505ef85f102f9777727fbb67f68ddb54a891fd7736625cca95e6729b",
+    "run.py": "51782704b788cf50a6b714811cdebc9bf2468eb5610f078a388c2979494d3f10",
+    "measure.py": "5a28c614ad799c08e2499e824b5906df4950419da774fa24d52905a9db0cfa41",
+    "test_measure.py": "49fb7f8b344e475b2800f08d848b167192ca5c31f49e49116826f7c3d4c33789"
+  }
+}

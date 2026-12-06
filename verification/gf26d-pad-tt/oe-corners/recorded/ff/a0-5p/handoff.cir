@@ -1,0 +1,56 @@
+GF26d draft bi_24t output enable / release, one statically driven data value
+.include /models/design.ngspice
+.lib /models/sm141064.spice ff
+.lib /models/sm141064.spice res_ff
+.lib /models/sm141064.spice diode_ff
+.lib /models/sm141064.spice moscap_ff
+.include /models/pad.spice
+.temp -40
+.options wnflag=1 reltol=1e-4
+Vcore VDD 0 3.60
+Vio DVDD 0 3.63
+VcoreGnd VSS 0 0
+VioGnd DVSS 0 0
+Va a 0 {3.60*0}
+Vbias bias 0 {3.63*(1-0)}
+Voe oe 0 PULSE(0 3.60 20n 625p 625p 40n 300n)
+* A CS DVDD DVSS IE OE PAD PD PU SL VDD VSS Y -- IE high; fast CMOS, pulls off.
+Xdut a VSS DVDD DVSS VDD oe cellpad VSS VSS VSS VDD VSS y gf180mcu_ocd_io__bi_24t
+* Positive i(Vsense) flows FROM the DUT TO the external PAD network.
+Vsense cellpad pad 0
+Rpull pad bias 1k
+Cpad pad 0 10p
+Cy y 0 0.1p
+.save v(oe) v(a) v(bias) v(pad) i(vsense) v(y)
+.tran 5p 180n 0 5p
+.control
+set numdgt=15
+run
+let toward_a = 0 * v(pad) + (1 - 0) * (3.63 - v(pad))
+* Only request reachable targets; the waveform checker records missing endpoints.
+meas tran on_peak MAX toward_a FROM=20.3125n TO=60.9375n
+meas tran off_min MIN toward_a FROM=60.9375n TO=180n
+if on_peak > 1.815
+  meas tran enable50 TRIG v(oe) VAL=1.800 RISE=1 TARG toward_a VAL=1.815 RISE=1
+  if off_min < 1.815
+    meas tran return50 TRIG v(oe) VAL=1.800 FALL=1 TARG toward_a VAL=1.815 TD=60.9375n FALL=1
+  end
+end
+* Interpolate signed current on each side, not abs(samples) across a reversal.
+meas tran i_hi MAX i(vsense) FROM=60.9375n TO=180n
+meas tran i_lo MIN i(vsense) FROM=60.9375n TO=180n
+meas tran i_end FIND i(vsense) AT=180n
+if abs(i_end) < 0.000363
+  if i_hi >= 0.000363
+    meas tran release_pos TRIG v(oe) VAL=1.800 FALL=1 TARG i(vsense) VAL=0.000363 TD=60.9375n FALL=LAST
+  end
+  if i_lo <= -0.000363
+    meas tran release_neg TRIG v(oe) VAL=1.800 FALL=1 TARG i(vsense) VAL=-0.000363 TD=60.9375n RISE=LAST
+  end
+end
+set wr_vecnames
+set wr_singlescale
+wrdata wave.txt v(oe) v(a) v(bias) v(pad) i(vsense) v(y)
+quit
+.endc
+.end
