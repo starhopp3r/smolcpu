@@ -6,7 +6,7 @@ from cocotb.utils import get_sim_time
 from pytest import raises
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=100, timeout_unit='us')
 async def flash_fetch_from_wire_address(_dut):
     from spi_bus import Flash, SpiMonitor
 
@@ -38,7 +38,7 @@ async def flash_fetch_from_wire_address(_dut):
     assert flash.miso(5_000_000) is None
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=100, timeout_unit='us')
 async def pin_fixture_flash_to_ram_write_read_to_flash(dut):
     from spi_bus import Flash, RamA, SpiMonitor
     from spi_pins import SpiPins
@@ -94,7 +94,7 @@ async def pin_fixture_flash_to_ram_write_read_to_flash(dut):
     assert monitor.frames[3].miso_bits[32:] == wire_bits(bytes.fromhex('96'))
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=100, timeout_unit='us')
 async def detects_invalid_pins_and_extra_edge(_dut):
     from spi_bus import SpiMonitor, SpiViolation
 
@@ -128,7 +128,7 @@ async def detects_invalid_pins_and_extra_edge(_dut):
         mon.observe(4_199_999, 0xF0, 0xFB)
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=100, timeout_unit='us')
 async def frozen_ram_select_times_out_before_deselect(dut):
     from spi_bus import Flash, RamA, SpiMonitor, SpiViolation
     from spi_pins import SpiPins
@@ -155,7 +155,7 @@ async def frozen_ram_select_times_out_before_deselect(dut):
     assert monitor.active.low_ps is None and not monitor.frames
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=100, timeout_unit='us')
 async def sampled_reset_aborts_a_store_without_requiring_complete_frame(_dut):
     from spi_bus import RamA, SpiMonitor, SpiViolation
 
@@ -184,7 +184,7 @@ async def sampled_reset_aborts_a_store_without_requiring_complete_frame(_dut):
             assert ram.data[0] == 0xD7 and ram.miso(3_900_000) is None
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=100, timeout_unit='us')
 async def early_and_late_read_bits_launch_after_falling_edge(_dut):
     from spi_bus import Flash, RamA
 
@@ -212,7 +212,7 @@ async def early_and_late_read_bits_launch_after_falling_edge(_dut):
         assert mem.miso(3_400_000 + delay) is None  # no stale delayed output after abort
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=100, timeout_unit='us')
 async def pin_fixture_sampled_reset_must_end_active_select(dut):
     from spi_bus import Flash, RamA, SpiMonitor, SpiViolation
     from spi_pins import SpiPins
@@ -258,7 +258,7 @@ async def pin_fixture_sampled_reset_must_end_active_select(dut):
         await stimulus
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=100, timeout_unit='us')
 async def pin_fixture_detects_short_pulse_and_unknown_output(dut):
     from cocotb.types import LogicArray
     from spi_bus import Flash, RamA, SpiMonitor, SpiViolation

@@ -8,7 +8,7 @@ from spi_bus import Flash, RamA, SpiMonitor
 from spi_pins import SpiPins
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=1, timeout_unit='ms')
 async def first_instruction_word_program(dut):
     # Spec's LDI R1,0x2A; OUT R1; HLT, independent of the assembler.
     image = bytes.fromhex('11 2A 63 10 64 00')
@@ -132,7 +132,7 @@ async def check_flash_trace(dut, words, trace):
     await service
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=1, timeout_unit='ms')
 async def arithmetic_results_and_compare_no_writeback(dut):
     # R0 = FF+01 = 00, then 00-01 = FF. R1 doubles using its old value twice.
     # Equal CMP/CMPI leave their distinct, nonzero destination bytes alone.
@@ -146,7 +146,7 @@ async def arithmetic_results_and_compare_no_writeback(dut):
     ))))
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=1, timeout_unit='ms')
 async def branch_on_arithmetic_flags_and_wrap_word_pc(dut):
     words = {
         # Reset clears both flags; the first two branches must fall through.
@@ -188,7 +188,7 @@ async def branch_on_arithmetic_flags_and_wrap_word_pc(dut):
     await check_flash_trace(dut, words, trace)
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=1, timeout_unit='ms')
 async def register_logic_move_and_shift_out_and_branch_signatures(dut):
     words, trace = {}, []
     out = 0
@@ -317,7 +317,7 @@ async def check_ram_program(dut, program, expected_ram_frames, expected_out, ini
     await service
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=1, timeout_unit='ms')
 async def absolute_ram_store_then_load(dut):
     # LDI R1,96; ST R1,[E1]; LD R2,[E1]; OUT R2; HLT.
     initial = bytearray(256)
@@ -330,7 +330,7 @@ async def absolute_ram_store_then_load(dut):
     )
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=1, timeout_unit='ms')
 async def indirect_ram_cross_modes_and_aliased_load(dut):
     initial = bytearray(256)
     initial[0:2] = bytes.fromhex('34 7C')
@@ -350,7 +350,7 @@ async def indirect_ram_cross_modes_and_aliased_load(dut):
     )
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=1, timeout_unit='ms')
 async def ram_loads_and_stores_preserve_flags(dut):
     # After each RAM access, a change to either flag would fetch erased flash
     # at word FFF instead of continuing the sequential trace.
@@ -374,7 +374,8 @@ class StopBench:
 
     def __init__(self, dut, words, initial_ram=b''):
         self.dut = dut
-        self.flash = Flash(b''.join(word.to_bytes(2, 'big') for word in words))
+        image = words if isinstance(words, bytes) else b''.join(word.to_bytes(2, 'big') for word in words)
+        self.flash = Flash(image)
         self.ram = RamA(initial_ram)
         self.monitor = SpiMonitor()
         self.stop = Event()
@@ -440,7 +441,7 @@ class StopBench:
         raise AssertionError(f'RAM pulse {pulse} not seen')
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=1, timeout_unit='ms')
 async def input_byte_includes_halt_and_debug_and_preserves_flags(dut):
     bench = StopBench(dut, (
         0x3000, 0x6200, 0xAFFF, 0xCFFF, 0x6300,  # Z=C=1; IN R0; OUT R0
@@ -472,7 +473,7 @@ async def input_byte_includes_halt_and_debug_and_preserves_flags(dut):
     await bench.close()
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=1, timeout_unit='ms')
 async def boundary_halt_drains_store_and_resumes_next_word(dut):
     # LDI R1,96; OUT R1; ST R1,[E1]; HLT.
     bench = StopBench(dut, (0x1196, 0x6310, 0x51E1, 0x6400))
@@ -507,7 +508,7 @@ async def boundary_halt_drains_store_and_resumes_next_word(dut):
     await bench.close()
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=1, timeout_unit='ms')
 async def instruction_halt_ignores_release_and_reset_restarts_even_with_ena_low(dut):
     halt_words = (0x6400, 0x7000, 0x0800, 0x6500)  # HLT, reserved primary, undefined subops
     show = (0x6300, 0x6310, 0x6320, 0x6330)  # OUT R0 through OUT R3
@@ -551,7 +552,7 @@ async def instruction_halt_ignores_release_and_reset_restarts_even_with_ena_low(
     await bench.close()
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=1, timeout_unit='ms')
 async def unused_out_operand_bits_do_not_decode_as_undefined_suboperation(dut):
     # The current OUT implementation ignores bits the assembler emits as zero.
     # This is a decoder distinction, not a promise of portable noncanonical code.
@@ -559,7 +560,7 @@ async def unused_out_operand_bits_do_not_decode_as_undefined_suboperation(dut):
                             [(0, 0), (1, 0), (2, 0x96)])
 
 
-@cocotb.test()
+@cocotb.test(timeout_time=1, timeout_unit='ms')
 async def warm_reset_at_boundary_and_mid_ram_frame(dut):
     # JZ/JC would go off-trace if reset left either flag set. OUT R2 exposes
     # stale register state before CMPI sets both flags and LD updates R2.
