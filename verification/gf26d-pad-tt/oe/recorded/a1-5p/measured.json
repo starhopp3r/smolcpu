@@ -1,0 +1,18 @@
+{
+  "status": "measured",
+  "missing": {},
+  "plateau_issues": [],
+  "a": 1,
+  "max_step_ps": 5,
+  "rows": 36020,
+  "enable_ns": 2.477284214172556,
+  "release_ns": 12.92897533355264,
+  "pad_at_release_V": 1.4216268627337294,
+  "terminal_mA_at_release": 0.33,
+  "bias_return_ns": 10.987950520089793,
+  "driven_pad_V_at_55ns": 3.239856665135533,
+  "terminal_mA_at_55ns": 3.2398569749794213,
+  "terminal_uA_at_178ns": 0.127235462210838,
+  "on_charge_residual_pC": -5.227652224364423e-10,
+  "off_charge_residual_pC": 5.33634892673272e-10
+}

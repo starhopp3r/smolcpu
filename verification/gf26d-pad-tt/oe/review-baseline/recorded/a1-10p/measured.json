@@ -1,0 +1,14 @@
+{
+  "a": 1,
+  "max_step_ps": 10,
+  "rows": 18019,
+  "enable_ns": 2.4774382105483266,
+  "release_ns": 12.92890888962844,
+  "pad_at_release_V": 1.421644452861725,
+  "bias_return_ns": 10.988044968388449,
+  "driven_pad_V_at_55ns": 3.239856665133686,
+  "terminal_mA_at_55ns": 3.239854608266745,
+  "terminal_uA_at_178ns": 0.1339653947238954,
+  "on_charge_residual_pC": -9.475127734596187e-09,
+  "off_charge_residual_pC": 4.985352928371742e-09
+}

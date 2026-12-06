@@ -1,0 +1,220 @@
+Using SPARSE 1.3 as Direct Linear Solver
+
+Note: No compatibility mode selected!
+
+
+Circuit: gf26d draft bi_24t output enable / release, one statically driven data value
+
+Doing analysis at TEMP = 25.000000 and TNOM = 27.000000
+
+Warning: IKK too small - model effect disabled!
+Warning: IKK too small - model effect disabled!
+
+Initial Transient Solution
+--------------------------
+
+Node                                   Voltage
+----                                   -------
+vdd                                        3.3
+dvdd                                       3.3
+vss                                          0
+dvss                                         0
+a                                            0
+bias                                       3.3
+oe                                           0
+cellpad                                    3.3
+xdut.xr206.11                              3.3
+xdut.xr206.21                              3.3
+xdut.net1                                  3.3
+xdut.xr207.11                              3.3
+xdut.xr207.21                              3.3
+xdut.xr209.11                              3.3
+xdut.xr209.21                              3.3
+xdut.xr1.11                                3.3
+xdut.xr1.21                                3.3
+xdut.x28.x1.net1                     0.0401643
+xdut.x28.net10                             3.3
+xdut.x28.net12                     3.66327e-09
+xdut.x28.net11                             3.3
+xdut.x28.net2                              3.3
+xdut.x28.net13                             3.3
+xdut.x28.net1                      3.66327e-09
+xdut.x28.net14                             3.3
+xdut.x28.x7.net1                       2.75922
+xdut.x28.net15                             3.3
+xdut.net2                                  3.3
+xdut.x28.net3                      3.66327e-09
+xdut.x28.net16                             3.3
+xdut.x28.x10.net1                      2.75922
+xdut.x28.net17                             3.3
+xdut.net3                                  3.3
+xdut.x28.net9                      3.66327e-09
+xdut.x28.net18                             3.3
+xdut.x28.x13.net1                      2.75922
+xdut.x28.net19                             3.3
+xdut.x28.net6                      3.66327e-09
+xdut.x28.net20                             3.3
+xdut.x28.net8                              3.3
+xdut.x28.net4                              3.3
+xdut.x28.net5                              3.3
+xdut.x28.net7                              3.3
+xdut.x28.x20.inb                   8.62499e-09
+xdut.x28.x20.net1                   6.6782e-09
+xdut.x28.x21.inb                   8.62499e-09
+xdut.x28.x21.net1                   6.6782e-09
+xdut.x28.x22.inb                   8.62499e-09
+xdut.x28.x22.net1                   6.6782e-09
+xdut.x28.x23.inb                   8.62499e-09
+xdut.x28.x23.net1                   6.6782e-09
+xdut.x28.x24.inb                   8.62499e-09
+xdut.x28.x24.net1                   6.6782e-09
+xdut.x28.x4.net1                           3.3
+xdut.x28.x4.net3                   1.04431e-09
+xdut.x28.x4.net5                    2.8204e-09
+xdut.x28.x4.net2                   1.57836e-09
+xdut.x28.x4.xx20.d1                        3.3
+xdut.x28.x4.xx20.s1                1.09559e-13
+xdut.x28.x4.xx19.d1                        3.3
+xdut.x28.x4.xx19.s1                1.09559e-13
+xdut.x28.x4.net4                           3.3
+xdut.x28.x4.net6                           3.3
+xdut.x28.x4.xm18.d1                        3.3
+xdut.x28.x4.xm18.s1                        3.3
+xdut.x28.x4.xm21.d1                        3.3
+xdut.x28.x4.xm21.s1                        3.3
+xdut.x28.x12.net1                          3.3
+xdut.x28.x12.net3                  1.04431e-09
+xdut.x28.x12.net5                   2.8204e-09
+xdut.x28.x12.net2                  1.57836e-09
+xdut.x28.x12.xx20.d1                       3.3
+xdut.x28.x12.xx20.s1               1.09559e-13
+xdut.x28.x12.xx19.d1                       3.3
+xdut.x28.x12.xx19.s1               1.09559e-13
+xdut.x28.x12.net4                          3.3
+xdut.x28.x12.net6                          3.3
+xdut.x28.x12.xm18.d1                       3.3
+xdut.x28.x12.xm18.s1                       3.3
+xdut.x28.x12.xm21.d1                       3.3
+xdut.x28.x12.xm21.s1                       3.3
+xdut.x28.x15.net1                          3.3
+xdut.x28.x15.net3                  1.04431e-09
+xdut.x28.x15.net5                   2.8204e-09
+xdut.x28.x15.net2                  1.57836e-09
+xdut.x28.x15.xx20.d1                       3.3
+xdut.x28.x15.xx20.s1               1.09559e-13
+xdut.x28.x15.xx19.d1                       3.3
+xdut.x28.x15.xx19.s1               1.09559e-13
+xdut.x28.x15.net4                          3.3
+xdut.x28.x15.net6                          3.3
+xdut.x28.x15.xm18.d1                       3.3
+xdut.x28.x15.xm18.s1                       3.3
+xdut.x28.x15.xm21.d1                       3.3
+xdut.x28.x15.xm21.s1                       3.3
+xdut.x28.x16.net1                          3.3
+xdut.x28.x16.net3                  1.04431e-09
+xdut.x28.x16.net5                   2.8204e-09
+xdut.x28.x16.net2                  1.57836e-09
+xdut.x28.x16.xx20.d1                       3.3
+xdut.x28.x16.xx20.s1               1.09559e-13
+xdut.x28.x16.xx19.d1                       3.3
+xdut.x28.x16.xx19.s1               1.09559e-13
+xdut.x28.x16.net4                          3.3
+xdut.x28.x16.net6                          3.3
+xdut.x28.x16.xm18.d1                       3.3
+xdut.x28.x16.xm18.s1                       3.3
+xdut.x28.x16.xm21.d1                       3.3
+xdut.x28.x16.xm21.s1                       3.3
+xdut.x29.net9                      8.62499e-09
+xdut.x29.net8                              3.3
+xdut.x29.net10                      6.6782e-09
+xdut.x29.net2                              3.3
+xdut.x29.net1                      3.66327e-09
+xdut.x29.net4                              3.3
+xdut.x29.net6                      6.75083e-09
+xdut.x29.net5                      1.00612e-08
+xdut.x29.net11                             3.3
+xdut.x29.net12                      4.7473e-09
+y                                          3.3
+xdut.x29.net13                     3.66327e-09
+xdut.x29.net14                             3.3
+xdut.x29.net15                             3.3
+xdut.x29.net7                      6.57381e-09
+xdut.x29.net16                     2.61928e-09
+xdut.x29.net3                          3.29859
+xdut.x29.net17                             3.3
+xdut.x29.x1.inb                    8.62499e-09
+xdut.x29.x1.net1                    6.6782e-09
+xdut.x29.x2.inb                            3.3
+xdut.x29.x2.net1                           3.3
+xdut.x30.net2                      1.81071e-08
+xdut.x30.net6                              3.3
+xdut.x30.net1                              3.3
+xdut.x30.x20.net1                    0.0401641
+xdut.x30.net7                              3.3
+xdut.x30.x21.net1                    0.0401641
+xdut.x30.net8                              3.3
+xdut.x30.net9                      8.62499e-09
+xdut.x30.net5                              3.3
+xdut.x30.net10                      6.6782e-09
+xdut.x30.net11                     3.66327e-09
+xdut.x30.net12                     8.62499e-09
+xdut.x30.net14                             3.3
+xdut.x30.net13                      6.6782e-09
+xdut.x30.net3                      3.66327e-09
+xdut.x30.net4                              3.3
+xdut.x30.net15                             3.3
+xdut.x30.xr201.11                          3.3
+xdut.x30.xr201.21                          3.3
+xdut.x30.net16                             3.3
+xdut.x30.xr200.11                          3.3
+xdut.x30.xr200.21                          3.3
+xdut.x30.net17                             3.3
+xdut.x30.xr199.11                          3.3
+xdut.x30.xr199.21                          3.3
+xdut.x30.net18                             3.3
+xdut.x30.xr198.11                          3.3
+xdut.x30.xr198.21                          3.3
+xdut.x30.net19                             3.3
+xdut.x30.xr197.11                          3.3
+xdut.x30.xr197.21                          3.3
+xdut.x30.net20                             3.3
+xdut.x30.xr196.11                          3.3
+xdut.x30.xr196.21                          3.3
+xdut.x30.net21                             3.3
+xdut.x30.xr195.11                          3.3
+xdut.x30.xr195.21                          3.3
+xdut.x30.xr194.11                          3.3
+xdut.x30.xr194.21                          3.3
+xdut.x30.x1.inb                            3.3
+xdut.x30.x1.net1                           3.3
+xdut.x30.x2.inb                            3.3
+xdut.x30.x2.net1                           3.3
+xdut.xc1.c_moscap_int1                   -13.2
+xdut.xc2.c_moscap_int1                   -26.4
+xdut.xr2.11                                3.3
+xdut.xr2.21                                3.3
+xdut.xr3.11                                3.3
+xdut.xr3.21                                3.3
+pad                                        3.3
+e.xdut.xc2.ec_moscap#branch                  0
+e.xdut.xc1.ec_moscap#branch                  0
+vsense#branch                     -6.09973e-11
+voe#branch                       -5.22448e-308
+vbias#branch                      -6.09973e-11
+va#branch                          3.30336e-12
+viognd#branch                      9.29704e-11
+vcoregnd#branch                    4.41035e-10
+vio#branch                        -8.32418e-11
+vcore#branch                      -3.89702e-10
+
+ Reference value :  1.17140e-09 Reference value :  2.89640e-09 Reference value :  4.63140e-09 Reference value :  6.37140e-09 Reference value :  8.11640e-09 Reference value :  9.85640e-09 Reference value :  1.16014e-08 Reference value :  1.31614e-08 Reference value :  1.48114e-08 Reference value :  1.65364e-08 Reference value :  1.82764e-08 Reference value :  2.00035e-08 Reference value :  2.14525e-08 Reference value :  2.31575e-08 Reference value :  2.48725e-08 Reference value :  2.66325e-08 Reference value :  2.83975e-08 Reference value :  3.01575e-08 Reference value :  3.15275e-08 Reference value :  3.32575e-08 Reference value :  3.49875e-08 Reference value :  3.67225e-08 Reference value :  3.84575e-08 Reference value :  4.01775e-08 Reference value :  4.18825e-08 Reference value :  4.36075e-08 Reference value :  4.53175e-08 Reference value :  4.70275e-08 Reference value :  4.87475e-08 Reference value :  5.04075e-08 Reference value :  5.21125e-08 Reference value :  5.38525e-08 Reference value :  5.55925e-08 Reference value :  5.73375e-08 Reference value :  5.90725e-08 Reference value :  6.07975e-08 Reference value :  6.24025e-08 Reference value :  6.40375e-08 Reference value :  6.57625e-08 Reference value :  6.75075e-08 Reference value :  6.92475e-08 Reference value :  7.09275e-08 Reference value :  7.26325e-08 Reference value :  7.43575e-08 Reference value :  7.61025e-08 Reference value :  7.78475e-08 Reference value :  7.95925e-08 Reference value :  8.13375e-08 Reference value :  8.30875e-08 Reference value :  8.48375e-08 Reference value :  8.65775e-08 Reference value :  8.82925e-08 Reference value :  9.00025e-08 Reference value :  9.17125e-08 Reference value :  9.34225e-08 Reference value :  9.51425e-08 Reference value :  9.68475e-08 Reference value :  9.85625e-08 Reference value :  1.00283e-07 Reference value :  1.02028e-07 Reference value :  1.03773e-07 Reference value :  1.05508e-07 Reference value :  1.07233e-07 Reference value :  1.08938e-07 Reference value :  1.10648e-07 Reference value :  1.12368e-07 Reference value :  1.14093e-07 Reference value :  1.15843e-07 Reference value :  1.17598e-07 Reference value :  1.19343e-07 Reference value :  1.21058e-07 Reference value :  1.22763e-07 Reference value :  1.24478e-07 Reference value :  1.26193e-07 Reference value :  1.27908e-07 Reference value :  1.29603e-07 Reference value :  1.31313e-07 Reference value :  1.33018e-07 Reference value :  1.34733e-07 Reference value :  1.36448e-07 Reference value :  1.38193e-07 Reference value :  1.39948e-07 Reference value :  1.41703e-07 Reference value :  1.43463e-07 Reference value :  1.45223e-07 Reference value :  1.46963e-07 Reference value :  1.48708e-07 Reference value :  1.50458e-07 Reference value :  1.52173e-07 Reference value :  1.53878e-07 Reference value :  1.55583e-07 Reference value :  1.57293e-07 Reference value :  1.59013e-07 Reference value :  1.60728e-07 Reference value :  1.62443e-07 Reference value :  1.64158e-07 Reference value :  1.65843e-07 Reference value :  1.67558e-07 Reference value :  1.69268e-07 Reference value :  1.70988e-07 Reference value :  1.72708e-07 Reference value :  1.74428e-07 Reference value :  1.76133e-07 Reference value :  1.77843e-07 Reference value :  1.79563e-07
+No. of Data Rows : 36020
+on_peak             =  3.260403e+00 at=  6.092750e-08
+off_min             =  5.405912e-04 at=  1.800000e-07
+enable50            =  1.925537e-09 targ=  2.223804e-08 trig=  2.031250e-08
+return50            =  1.051943e-08 targ=  7.145693e-08 trig=  6.093750e-08
+i_hi                =  -1.411354e-07 at=  1.800000e-07
+i_lo                =  -4.245545e-03 at=  6.234250e-08
+i_end               =  -1.411354e-07
+release_neg         =  1.260512e-08 targ=  7.354262e-08 trig=  6.093750e-08
+ngspice-42 done

@@ -2,6 +2,8 @@
 
 **At this single simulated operating point,** enabling the receiver increased the modeled A→PAD delay by about **0.19 ps rising** and **0.66 ps falling**. The measured effect is small; it is not a bound on IE sensitivity or permission to use the IE=0 Liberty tables for IE=1. This standalone ngspice experiment does not run or modify the CPU, its SDC, the installed PDK, or any TapeLoop stage.
 
+For OE transitions with A held low or high and IE=1, see the separate [current-probed enable/release experiment](oe/RESULTS.md). The A→PAD measurements below keep OE high.
+
 ## Fixture
 
 - DUT: two copies of the **packaged schematic** `gf180mcu_ocd_io__bi_24t`, not a behavioral Liberty model or a post-layout RC extraction. TT: both ideal supply domains 3.30 V, both grounds 0 V, `.temp 25` °C. `design.ngspice` sets global/mismatch statistics off. The transistor, resistor, diode and MOS capacitor sections are `typical`, `res_typical`, `diode_typical` and `moscap_typical`.
