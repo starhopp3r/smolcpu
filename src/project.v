@@ -18,19 +18,22 @@ module tt_um_starhopp3r_smolcpu (
 
   localparam [2:0] BOUNDARY = 3'd0, TRANSFER = 3'd1, RELEASE = 3'd2,
                    DECODE = 3'd3, EXECUTE = 3'd4, HALTED = 3'd5;
-  localparam [3:0] OP_STOP = 4'd0, OP_LDI = 4'd1, OP_OUT = 4'd2,
-                   OP_ADD = 4'd3, OP_SUB = 4'd4, OP_CMP = 4'd5,
-                   OP_ADDI = 4'd6, OP_CMPI = 4'd7, OP_JMP = 4'd8,
-                   OP_JZ = 4'd9, OP_JNZ = 4'd10, OP_JC = 4'd11, OP_JNC = 4'd12,
-                   OP_LD = 4'd13, OP_ST = 4'd14;
+  localparam [4:0] OP_STOP = 5'd0, OP_LDI = 5'd1, OP_OUT = 5'd2,
+                   OP_ADD = 5'd3, OP_SUB = 5'd4, OP_CMP = 5'd5,
+                   OP_ADDI = 5'd6, OP_CMPI = 5'd7, OP_JMP = 5'd8,
+                   OP_JZ = 5'd9, OP_JNZ = 5'd10, OP_JC = 5'd11, OP_JNC = 5'd12,
+                   OP_LD = 5'd13, OP_ST = 5'd14, OP_AND = 5'd15,
+                   OP_OR = 5'd16, OP_XOR = 5'd17, OP_MOV = 5'd18, OP_SHR = 5'd19,
+                   OP_IN = 5'd20;
 
   reg [2:0] state;
-  reg [3:0] operation;
+  reg [4:0] operation;
   reg [11:0] word_pc;
   reg [7:0] gpr [0:3];
   reg zero_flag, carry_flag;
   reg [7:0] out_port;
-  reg [1:0] ui_meta, ui_sync;  // Only the two control bits are used by this slice.
+  // Each asynchronous UI bit has two stages; this is not atomic bus capture.
+  reg [7:0] ui_meta, ui_sync;
 
   reg flash_cs_n, ram_cs_n;
   reg spi_burst;
@@ -54,6 +57,18 @@ module tt_um_starhopp3r_smolcpu (
   wire [7:0] right = immediate ? instruction[7:0] : gpr[instruction[1:0]];
   // A + ~B + 1 gives C=1 for no borrow, including equality.
   wire [8:0] arithmetic = {1'b0, left} + {1'b0, right ^ {8{subtract}}} + {8'd0, subtract};
+  reg [7:0] register_result;
+  always @* begin
+    case (operation)
+      OP_AND: register_result = left & right;
+      OP_OR:  register_result = left | right;
+      OP_XOR: register_result = left ^ right;
+      OP_MOV: register_result = right;
+      OP_SHR: register_result = {1'b0, left[7:1]};
+      OP_IN:  register_result = ui_sync;
+      default: register_result = 8'd0;
+    endcase
+  end
   wire take_branch = (operation == OP_JMP) ||
                      ((operation == OP_JZ)  &&  zero_flag) ||
                      ((operation == OP_JNZ) && !zero_flag) ||
@@ -84,7 +99,7 @@ module tt_um_starhopp3r_smolcpu (
 
   assign uio_oe  = 8'hFB;
   assign uio_out = {1'b1, ram_cs_n, 2'b11, sck, 1'b0, mosi, flash_cs_n};
-  assign uo_out  = ui_sync[1] ? word_pc[7:0] : out_port;
+  assign uo_out  = ui_sync[7] ? word_pc[7:0] : out_port;
 
   // Sample at the nominal SCK rising edge (falling clk). A complete
   // transfer overwrites its receive buffer before decode or writeback.
@@ -115,17 +130,17 @@ module tt_um_starhopp3r_smolcpu (
       out_port   <= 8'd0;
       for (r = 0; r < 4; r = r + 1)
         gpr[r] <= 8'd0;
-      ui_meta    <= 2'b00;
-      ui_sync    <= 2'b00;
+      ui_meta    <= 8'd0;
+      ui_sync    <= 8'd0;
       flash_cs_n <= 1'b1;
       ram_cs_n   <= 1'b1;
       spi_burst  <= 1'b0;
       bit_count  <= 6'd0;
     end else begin
-      ui_meta <= ui_in[7:6];
+      ui_meta <= ui_in;
       ui_sync <= ui_meta;
       case (state)
-        BOUNDARY: if (!ui_sync[0]) begin
+        BOUNDARY: if (!ui_sync[6]) begin
           flash_cs_n <= 1'b0;
           spi_burst  <= 1'b1;
           bit_count  <= 6'd0;
@@ -157,7 +172,12 @@ module tt_um_starhopp3r_smolcpu (
           casez (instruction[15:8])
             8'h00: operation <= OP_ADD;
             8'h01: operation <= OP_SUB;
+            8'h02: operation <= OP_AND;
+            8'h03: operation <= OP_OR;
+            8'h04: operation <= OP_XOR;
+            8'h05: operation <= OP_MOV;
             8'h06: operation <= OP_CMP;
+            8'h07: operation <= OP_SHR;
             8'h1?: operation <= OP_LDI;
             8'h2?: operation <= OP_ADDI;
             8'h3?: operation <= OP_CMPI;
@@ -165,13 +185,14 @@ module tt_um_starhopp3r_smolcpu (
             8'h5?: operation <= OP_ST;
             8'h60: operation <= OP_LD;
             8'h61: operation <= OP_ST;
+            8'h62: operation <= OP_IN;
             8'h63: operation <= OP_OUT;
             8'h8?: operation <= OP_JMP;
             8'h9?: operation <= OP_JZ;
             8'hA?: operation <= OP_JNZ;
             8'hB?: operation <= OP_JC;
             8'hC?: operation <= OP_JNC;
-            default: operation <= OP_STOP;  // HLT and unimplemented operations.
+            default: operation <= OP_STOP;  // HLT and undefined operations.
           endcase
           state <= EXECUTE;
         end
@@ -187,6 +208,14 @@ module tt_um_starhopp3r_smolcpu (
               if ((operation != OP_CMP) && (operation != OP_CMPI))
                 for (r = 0; r < 4; r = r + 1)
                   if (rd_select[r]) gpr[r] <= arithmetic[7:0];
+            end
+            OP_AND, OP_OR, OP_XOR, OP_MOV, OP_SHR, OP_IN: begin
+              for (r = 0; r < 4; r = r + 1)
+                if (rd_select[r]) gpr[r] <= register_result;
+              if ((operation != OP_MOV) && (operation != OP_IN))
+                zero_flag <= (register_result == 8'd0);
+              if (operation == OP_SHR)
+                carry_flag <= left[0];
             end
             default: ;
           endcase
@@ -209,6 +238,6 @@ module tt_um_starhopp3r_smolcpu (
     end
   end
 
-  wire _unused = &{ena, ui_in[5:0], uio_in[7:3], uio_in[1:0], 1'b0};
+  wire _unused = &{ena, uio_in[7:3], uio_in[1:0], 1'b0};
 
 endmodule

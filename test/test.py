@@ -188,6 +188,57 @@ async def branch_on_arithmetic_flags_and_wrap_word_pc(dut):
     await check_flash_trace(dut, words, trace)
 
 
+@cocotb.test()
+async def register_logic_move_and_shift_out_and_branch_signatures(dut):
+    words, trace = {}, []
+    out = 0
+
+    def emit(*instructions):
+        for word in instructions:
+            pc = len(words)
+            words[pc] = word
+            trace.append((pc, out))
+
+    def signature(rd, value, *, z, c):
+        # Wrong flags branch to FFF instead of reaching OUT.
+        nonlocal out
+        emit(0xAFFF if z else 0x9FFF, 0xCFFF if c else 0xBFFF,
+             0x6300 | (rd << 4))
+        out = value
+
+    emit(0x10A5, 0x115A, 0x1201, 0x1380)
+    emit(0x3000, 0x0201)  # A5 AND 5A = 00, keep C=1
+    signature(0, 0x00, z=True, c=True)
+    emit(0x0501)          # MOV R0,R1 writes 5A but keeps Z=C=1
+    signature(0, 0x5A, z=True, c=True)
+    emit(0x0500, 0x0200)  # MOV R0,R0; AND R0,R0 = 5A
+    signature(0, 0x5A, z=False, c=True)
+    emit(0x305B, 0x133C, 0x0203)  # 5A < 5B; AND 5A & 3C = 18, keep C=0
+    signature(0, 0x18, z=False, c=False)
+    emit(0x3000, 0x1380, 0x0323)  # 18 > 00; OR R2,R3 = 81, keep C=1
+    signature(2, 0x81, z=False, c=True)
+    emit(0x3282, 0x0322)  # Compare 81 < 82 then OR R2,R2, preserving C=0
+    signature(2, 0x81, z=False, c=False)
+    emit(0x3300, 0x0432)  # 80 > 00; XOR R3,R2 = 01, keep C=1
+    signature(3, 0x01, z=False, c=True)
+    emit(0x315B, 0x0411)  # 5A < 5B; XOR R1,R1 = 00, keep C=0
+    signature(1, 0x00, z=True, c=False)
+    emit(0x3101, 0x0311)  # Compare 00 < 01, then OR R1,R1 sets Z and keeps C=0
+    signature(1, 0x00, z=True, c=False)
+    emit(0x0512)          # MOV R1,R2 writes 81 but keeps Z=1 and C=0
+    signature(1, 0x81, z=True, c=False)
+    emit(0x0730)          # SHR 01 -> 00, shifted-out 1 sets C
+    signature(3, 0x00, z=True, c=True)
+    emit(0x0710)          # SHR 81 -> 40, not a sign-extending shift
+    signature(1, 0x40, z=False, c=True)
+    emit(0x0710)          # SHR 40 -> 20, shifted-out 0 clears C
+    signature(1, 0x20, z=False, c=False)
+    emit(0x3100, 0x0513)  # 20 > 00; MOV R1,R3 writes zero but keeps Z=0, C=1
+    signature(1, 0x00, z=False, c=True)
+    emit(0x6400)
+    await check_flash_trace(dut, words, trace)
+
+
 async def check_ram_program(dut, program, expected_ram_frames, expected_out, initial, writes, delay_ps):
     """Run sequential words to HLT; key the expected RAM frames by word PC."""
     image = b''.join(word.to_bytes(2, 'big') for word in program)
@@ -387,6 +438,38 @@ class StopBench:
             if frame and frame.device == 'ram' and frame.pulses == pulse:
                 return frame
         raise AssertionError(f'RAM pulse {pulse} not seen')
+
+
+@cocotb.test()
+async def input_byte_includes_halt_and_debug_and_preserves_flags(dut):
+    bench = StopBench(dut, (
+        0x3000, 0x6200, 0xAFFF, 0xCFFF, 0x6300,  # Z=C=1; IN R0; OUT R0
+        0x3101, 0x6230, 0x9FFF, 0xBFFF, 0x6330,  # Z=C=0; IN R3; OUT R3
+        0x6400,
+    ))
+    await bench.start()
+    await bench.fetch(0, 0)
+    # Assert halt only once the IN instruction is in flight, then give the
+    # switch byte time to settle before execution. Halt must wait for retirement.
+    for _ in range(60):
+        await bench.tick()
+        if bench.monitor.active is not None:
+            break
+    else:
+        raise AssertionError('IN fetch did not start')
+    dut.ui_in.value = 0xED
+    await bench.fetch(1, 1)
+    await bench.tick()  # DECODE or EXECUTE may still be pending when CS rises
+    await bench.tick()
+    await bench.stay_idle(2, 2)  # debug must show the next PC, not the IN's PC
+
+    dut.ui_in.value = 0x1B  # resume with both control bits clear; exercise all six low bits across the two reads
+    for pc in range(2, 11):
+        await bench.fetch(pc, pc)
+        if pc == 5:
+            assert int(dut.uo_out.value) == 0xED, 'IN lost one or more switch bits'
+    await bench.stay_idle(11, 0x1B)
+    await bench.close()
 
 
 @cocotb.test()
