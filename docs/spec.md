@@ -4,7 +4,7 @@ A one-tile, 8-bit teaching CPU that runs assembled programs from SPI flash and s
 
 ## Pinout
 
-Fabrication assumption: use the documented QSPI PMOD pinout in **single-lane SPI** mode. Labels describe normal CPU ownership, not the cold power ramp. The reference mapping is documented; the actual carrier and fitted PMOD remain unverified. Physical checks move to post-delivery bring-up under [#3](https://github.com/starhopp3r/smolcpu/issues/3); see [ADR 0004](adr/0004-reference-pmod-fabrication-assumption.md).
+Fabrication assumption: use the documented QSPI PMOD pinout in **single-lane SPI** mode. Labels describe normal CPU ownership, not the cold power ramp. The reference mapping is documented; the actual carrier and fitted PMOD remain unverified. Physical checks remain open for post-delivery bring-up under [#16](https://github.com/starhopp3r/smolcpu/issues/16); see [ADR 0004](adr/0004-reference-pmod-fabrication-assumption.md).
 
 | Verilog port bit | info.yaml pin | Label | Direction | Meaning |
 |---|---|---|---|---|
@@ -119,7 +119,7 @@ Brief of 2026-12-06 in [docs/research.md](research.md). Open qualifications:
 
 - Identify the fitted workshop PMOD revision and part grades, supply, CS connections, clock-cap jumper and power-ramp bias. Qualify loading/edge/round-trip delay on the actual board. The documented v2.2 pin order is not physical inspection; no generic GF GPIO speed/drive limits are assumed.
 - Verify CI and submission acceptance for smolcpu's final `ttgf26d` revision. An exact GF26d Verilog import used `@ttgf26c`, so the label alone is not a blocker; that precedent is not a guarantee for this project (research [F19.2](research.md#f19-2) and [F19.3](research.md#f19-3)).
-- The retained-flop calibration is archived separately. The #7 first-program slice has local harden and gate-level results at the 100 ns implementation target with generic constraints. Full baseline CPU fit, CPI, the boundary-halt bound and SPI-specific routed margins are still unverified. Record the final run's resolved tool/PDK versions, corner filters and flash-specific I/O constraints.
+- The retained-flop calibration is archived separately. The #7 first-program slice has local harden and gate-level results at the 100 ns implementation target with generic constraints. For the final CPU, see the [routed fit, generic timing and conditional SPI budgets](spi-timing/results.md) and the [simulated instruction counts and boundary-halt bound](program-verification.md). Fitted-board SPI timing remains unverified.
 
 ## Decisions and assumptions
 

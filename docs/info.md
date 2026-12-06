@@ -2,7 +2,19 @@
 
 smolcpu is an 8-bit teaching CPU with four writable registers. It fetches instructions from SPI flash, accesses data in SPI RAM, and uses the dedicated input and output pins for switch input and display.
 
-The 12-bit word program counter (PC) is doubled to form a flash byte address. Each instruction takes a fresh mode-0 SPI read: command `03`, three address bytes, then a 16-bit instruction returned high byte first. The bus sends bits most significant first, with 48 clock pulses per fetch and no dummy clocks. Loads and stores select RAM A separately and transfer one byte before the PC advances. The RAM command is `03` for a load or `02` for a store, followed by `00 00 aa` and one data byte. `aa` is the absolute address or the old value of the address register, even when the load writes that same register.
+```text
+Word PC --> SPI controller <--> flash (instructions) or RAM A (data)
+                | instruction
+                v
+Switches --> synchronizers --> decoder and execution unit (R0-R3, Z, C)
+                                              | OUT instruction
+                                              v
+                                   OUT latch or PC[7:0] --> display
+```
+
+The controller waits at an instruction boundary, fetches from flash, releases flash, decodes, then executes. Most instructions return directly to the boundary. LD/ST instead transfer a byte, release RAM A and wait for recovery. `HLT` and undefined opcodes stop with the bus idle and hold their own word address until reset.
+
+The 12-bit word program counter (PC) is doubled to form a flash byte address: words `000`–`FFF` occupy flash bytes `000000`–`001FFF` hex. The 256 data bytes occupy RAM A addresses `000000`–`0000FF`. Each instruction takes a fresh mode-0 SPI read: command `03`, three address bytes, then a 16-bit instruction returned high byte first. The bus sends bits most significant first, with 48 clock pulses per fetch and no dummy clocks. Loads and stores select RAM A separately and transfer one byte before the PC advances. The RAM command is `03` for a load or `02` for a store, followed by `00 00 aa` and one data byte. `aa` is the absolute address or the old value of the address register, even when the load writes that same register.
 
 | Word | Instruction | Effect |
 |---|---|---|
@@ -23,7 +35,7 @@ The 12-bit word program counter (PC) is doubled to form a flash byte address. Ea
 
 Arithmetic, compare, bitwise logic and `SHR` set Z when the eight-bit result is zero. C is carry-out for add, means no borrow for subtract or compare (unsigned left ≥ right), and holds the old bit 0 for `SHR`. Bitwise logic preserves C; all other instructions preserve both flags. Sequential execution, including a branch not taken, advances the word PC from `FFF` to `000` on wrap.
 
-A rising clock edge with reset low clears the PC, registers, flags and OUT, and returns SPI to idle. `IN7_DEBUG` selects the low byte of the word PC instead of OUT after synchronization; it does not change OUT. `IN6_HALT` pauses at the next instruction boundary and resumes when released. Each switch bit passes through two sampling flops; changing several switches at once does not guarantee a coherent byte. The dedicated phase-sweep test checks a 97-clock (9.70 µs at 10 MHz) functional boundary-halt bound; see [program verification](program-verification.md) for current RTL/gate-level evidence and limitations. LD/ST take 94 clocks between fetch starts, including two deselected recovery clocks after RAM release. These counts are not guarantees of pad or board timing.
+A rising clock edge with reset low clears the PC, registers, flags and OUT, and returns SPI to idle. `IN7_DEBUG` selects the low byte of the word PC instead of OUT after synchronization; it does not change OUT. `IN6_HALT` pauses at the next instruction boundary and resumes when released. Each switch bit passes through two sampling flops; changing several switches at once does not guarantee a coherent byte. The dedicated phase-sweep test checks a 97-clock (9.70 µs at 10 MHz) functional boundary-halt bound; see [program verification](program-verification.md) for current RTL/gate-level evidence and limitations. In those simulations, register, immediate, I/O and branch instructions took 52 CPU clocks between fetch starts (both branch outcomes); LD/ST took 94, including two deselected recovery clocks after RAM release. `HLT` took 49 clocks from fetch start to sustained bus idle; it has no next fetch. These counts are not guarantees of pad or board timing.
 
 ## How to test
 
@@ -31,12 +43,14 @@ A rising clock edge with reset low clears the PC, registers, flags and OUT, and 
 
 **Board procedure, pending qualification.** Verify the fitted PMOD, power ramp, shared-bus handoff and SPI timing before using the procedure below. Do not use reset alone to transfer ownership of the bus.
 
-1. With smolcpu deselected and the RAM selects inactive, program the six bytes at flash byte offset zero and read them back. The [Tiny Tapeout flash guide](https://tinytapeout.com/guides/configure-flash-qspi-pmod/) describes host programming. Before CPU selection, follow the [host cold-start procedure](adr/0002-memory-startup-and-reset.md) for a fitted shared-bus RAM, deselect all memories, stop host SPI/PIO and release all eight host drivers to inputs.
-2. Set `IN6_HALT` and `IN7_DEBUG` low. Select smolcpu, hold active-low reset across two complete cycles of a **continuous 10 MHz** board clock, then release reset away from the rising edge.
-3. Keep the clock running with `IN7_DEBUG` low and wait for the output byte (`OUT7_PC7` down to `OUT0_PC0`) to reach `2A` hex. After the program has halted, set `IN7_DEBUG` high and allow at least two rising edges for the selector to settle: expect `02`, the word address of `HLT`. Switch it low, allow two rising edges, and expect `2A` again. A sampled reset restarts the program from word zero.
+1. Leave smolcpu deselected. For the supported shared-bus RAM, keep selects high and SCK/data low as required during the cold ramp. Wait at least 150 µs after the RAM supply stabilizes **before any shared-bus activity**, including flash programming. Send RAM A `66` then `99` in separate single-SPI frames with no intervening command; allow at least 100 ns deselected between and after them. See the [host cold-start procedure](adr/0002-memory-startup-and-reset.md).
+2. With both RAM selects inactive, program the six bytes at flash byte offset zero and read them back ([Tiny Tapeout flash guide](https://tinytapeout.com/guides/configure-flash-qspi-pmod/)). For the software-paced counter demo instead, assemble from the repository root with `python3 tools/assemble.py test/programs/counter.asm -o counter.bin` and program the resulting binary at offset zero. Deselect all memories, stop host SPI/PIO, and release all eight host drivers to inputs before selecting smolcpu.
+3. Set `IN6_HALT` and `IN7_DEBUG` low. Select smolcpu, hold active-low reset across two complete cycles of a **continuous 10 MHz** board clock, then release reset away from the rising edge.
+4. For the six-byte image, keep the clock running with `IN7_DEBUG` low and wait for the output byte (`OUT7_PC7` down to `OUT0_PC0`) to reach `2A` hex. After the program has halted, set `IN7_DEBUG` high and allow at least two rising edges for the selector to settle: expect `02`, the word address of `HLT`. Switch it low, allow two rising edges, and expect `2A` again. For the counter image, leave debug low to watch the incrementing OUT byte.
+5. For an orderly warm reset or return of the bus to the host, assert `IN6_HALT`, hold it high, and keep the clock running for at least the 97-clock functional bound before reset or deselection. A single idle select sample is not sufficient. Deselect the CPU before enabling host drivers; CPU reset neither releases CPU ownership of the bus nor initializes external RAM. An unexpected mid-frame reset aborts the access and does not guarantee an interrupted store's result.
 
 ## External hardware
 
-Tiny Tapeout demo board with a compatible 3.3 V QSPI PMOD on BIDIR, operated in **single-lane SPI**. Flash is required, and programs using `LD` or `ST` also require RAM A. The reference v2.2 PMOD uses W25Q128JV flash and standard-grade APS6404L-3SQR-SN RAM; the extended-grade RAM's shorter chip-select limit is not supported. Verify the fitted part markings, orientation, supply, chip-select routing, clock-capacitor link, ramp bias and loading before using the provisional pinout. See [the board timing plan](spi-board-timing.md) for the checks still needed.
+Tiny Tapeout demo board with a compatible 3.3 V QSPI PMOD on BIDIR, operated in **single-lane SPI**. Flash is required, and programs using `LD` or `ST` also require RAM A. The reference v2.2 PMOD uses W25Q128JV flash and standard-grade APS6404L-3SQR-SN RAM; the extended-grade RAM's shorter chip-select limit is not supported. The documented single-SPI pinout is the fabrication assumption, not a measurement of the workshop board. Before driving the bus, check the fitted part markings, orientation, supply, chip-select routing and pull-ups, clock-capacitor link, ramp bias and loading. Stop on a mismatch. [Issue #16](https://github.com/starhopp3r/smolcpu/issues/16) tracks physical qualification, including the checks in the [board timing plan](spi-board-timing.md).
 
 In bidirectional pin order 0–7 the connector is `FLASH_CS_N`, `MOSI`, `MISO`, `SCK`, `SD2_HIGH`, `SD3_HIGH`, `RAM_A_CS_N`, and `RAM_B_CS_N`. Only `MISO` is a CPU input. SD2/SD3 and `RAM_B_CS_N` stay high; SPI idle has `RAM_A_CS_N` and `FLASH_CS_N` high and `SCK` and `MOSI` low. Observe the output byte using the board's output readback or an appropriate LED display.
