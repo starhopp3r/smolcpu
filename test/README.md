@@ -1,36 +1,27 @@
-# Sample testbench for a Tiny Tapeout project
+# smolcpu pin-level tests
 
-This is a sample testbench for a Tiny Tapeout project. It uses [cocotb](https://docs.cocotb.org/en/stable/) to drive the DUT and check the outputs.
-See below to get started or for more information, check the [website](https://tinytapeout.com/hdl/testing/).
+The [testbench](tb.v) instantiates `tt_um_starhopp3r_smolcpu`. The [Makefile](Makefile) runs the same cocotb suite against the RTL or the powered gate-level netlist. Neither run needs a board. See the [workload measurements](../docs/program-verification.md) for what each program checks.
 
-## Setting up
+## Run the tests
 
-1. Edit [Makefile](Makefile) and modify `PROJECT_SOURCES` to point to your Verilog files.
-2. Edit [tb.v](tb.v) and replace `tt_um_example` with your module name.
-
-## How to run
-
-To run the RTL simulation:
+With TapeLoop, run `tt_test` for RTL and `tt_gl_test` after a passing `tt_harden`. For a manual RTL run, start at the repository root with Icarus Verilog, Make and a Python 3.11 virtual environment (as in the [CI workflow](../.github/workflows/test.yaml)):
 
 ```sh
+python -m pip install -r test/requirements.txt
+cd test
 make -B
+python -m cocotb_tools.check_results results.xml
 ```
 
-To run gatelevel simulation, first harden your project and copy `../runs/wokwi/results/final/verilog/gl/{your_module_name}.v` to `gate_level_netlist.v`.
-
-Then run:
+For a manual functional gate-level run, stay in `test/`. Set `PDK_ROOT` to the directory containing the `gf180mcuD` installation and use the **powered** netlist from the harden you want to test:
 
 ```sh
+cp ../runs/wokwi/final/pnl/tt_um_starhopp3r_smolcpu.pnl.v gate_level_netlist.v
 make -B GATES=yes
+python -m cocotb_tools.check_results results.xml
 ```
 
-If you wish to save the waveform in VCD format instead of FST format, edit tb.v to use `$dumpfile("tb.vcd");` and then run:
-
-```sh
-make -B FST=
-```
-
-This will generate `tb.vcd` instead of `tb.fst`.
+Check `results.xml` after each run: a successful Make exit alone does not establish that all assertions passed. The default waveform is `tb.fst`; for VCD with TapeLoop, request `waves: "vcd"` when running the test.
 
 ## Shared SPI bench (#6)
 
