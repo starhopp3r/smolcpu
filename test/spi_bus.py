@@ -233,8 +233,11 @@ class SpiMonitor:
         require(n <= limit, 'extra SCK rising edge')
         if n == 49:
             opcode_bits = frame.miso_bits[32:40]
-            require((opcode_bits == [0, 0, 0, 0, 0, 1, 0, 1] or opcode_bits[:4] == [0, 0, 0, 1])
-                    and frame.byte_address < 0x1FFE, 'continuation after non-MOV/LDI or wrap')
+            mov = opcode_bits == [0, 0, 0, 0, 0, 1, 0, 1]
+            ldi = opcode_bits[:4] == [0, 0, 0, 1]
+            out_word = opcode_bits == [0, 1, 1, 0, 0, 0, 1, 1]
+            require((mov or ldi or out_word) and frame.byte_address < 0x1FFE,
+                    'continuation after non-MOV/LDI/OUT or wrap')
         if n <= 32 or frame.header[0] == 2:
             if self.mosi_change_ps is not None:
                 require(now_ps - self.mosi_change_ps >= 2000, 'MOSI setup below 2 ns')

@@ -91,7 +91,11 @@ async def first_instruction_word_program(dut):
 
 
 async def check_flash_trace(dut, words, trace):
-    """Check each (word PC, OUT before that instruction retires) at the pins."""
+    """Check each (word PC, OUT before that instruction retires) at the pins.
+
+    A paired fresh OUT has already retired when its logical frame is reported;
+    in that case use the expected OUT carried by the successor in the trace.
+    """
     image = bytearray(bytes.fromhex('64 00') * (max(words) + 1))
     for pc, word in words.items():
         image[2 * pc:2 * pc + 2] = word.to_bytes(2, 'big')
@@ -122,6 +126,9 @@ async def check_flash_trace(dut, words, trace):
         assert len(monitor.frames) == index + 1, f'fetch missing at word {pc:03X}'
         frame = monitor.frames[index]
         check_fetch_word(frame, pc)
+        if words[pc] >> 8 == 0x63 and frame.continuation_address is None and pc != 0xFFF:
+            next_pc, out = trace[index + 1]
+            assert next_pc == pc + 1
         assert int(dut.uo_out.value) == out, f'word {pc:03X}: expected OUT={out:02X}'
 
     for _ in range(60):
@@ -439,6 +446,15 @@ class StopBench:
         frame = await self.frame(index)
         check_fetch_word(frame, pc)
 
+    async def flash_rise(self, pulse):
+        for _ in range(60):
+            await FallingEdge(self.dut.clk)
+            await Timer(10, unit='ns')
+            frame = self.monitor.active
+            if frame and frame.device == 'flash' and frame.pulses == pulse:
+                return frame
+        raise AssertionError(f'flash rise {pulse} not seen')
+
     async def ram_pulse(self, pulse):
         for _ in range(60):
             await FallingEdge(self.dut.clk)  # nominal SCK rising edge during a burst
@@ -472,33 +488,153 @@ async def ldi_continues_once_and_preserves_flags(dut):
     # CMPI R0,0 sets Z=C=1. For each destination a fresh LDI is followed
     # by another LDI to a different register, then OUT of the first one.
     # That third word must have a new header, even though word two is LDI.
-    words = (0x3000, 0x1096, 0x115A, 0x6300, 0x11A5, 0x1269, 0x6310,
-             0x123C, 0x13C3, 0x6320, 0x13E1, 0x100F, 0x6330,
-             0x900F, 0x6400, 0xB011, 0x6400, 0x6400)
+    # Self MOVs occupy the OUT continuations so that each tested LDI stays fresh.
+    words = (0x3000, 0x1096, 0x115A, 0x6300, 0x0500, 0x11A5, 0x1269, 0x6310,
+             0x0500, 0x123C, 0x13C3, 0x6320, 0x0500, 0x13E1, 0x100F, 0x6330,
+             0x9012, 0x6400, 0xB014, 0x6400, 0x6400)
     bench = StopBench(dut, words)
     await bench.start()
-    for index, pc in enumerate((*range(14), 15, 17)):
+    pair_heads = (1, 3, 5, 7, 9, 11, 13, 15)
+    for index, pc in enumerate((*range(17), 18, 20)):
         await bench.fetch(index, pc)
         frame = bench.monitor.frames[index]
-        assert (frame.continuation_address is not None) == (pc in (2, 5, 8, 11)), (
-            f'word {pc}: expected exactly one adjacent word after fresh LDI')
-        if pc in (4, 7, 10, 13):
-            assert int(dut.uo_out.value) == {4: 0x96, 7: 0xA5, 10: 0x3C, 13: 0xE1}[pc]
-    await bench.stay_idle(16, 0xE1)
-    raw = bench.monitor.physical.frames
-    pairs = [frame for frame in raw if frame.pulses == 64]
-    assert [frame.byte_address for frame in pairs] == [2, 8, 14, 20]
-    for frame, pc in zip(pairs, (1, 4, 7, 10)):
+        assert (frame.continuation_address is not None) == (pc - 1 in pair_heads), (
+            f'word {pc}: wrong fresh/continued word')
+        if pc in (4, 8, 12, 16):
+            assert int(dut.uo_out.value) == {4: 0x96, 8: 0xA5, 12: 0x3C, 16: 0xE1}[pc]
+    await bench.stay_idle(19, 0xE1)
+    pairs = [frame for frame in bench.monitor.physical.frames if frame.pulses == 64]
+    assert [frame.byte_address for frame in pairs] == [2 * pc for pc in pair_heads]
+    for frame, pc in zip(pairs, pair_heads):
         assert frame.miso_bits[32:] == [int(bit) for word in words[pc:pc + 2] for bit in f'{word:016b}']
     await bench.close()
 
 
+@cocotb.test(timeout_time=100, timeout_unit='us')
+async def fresh_out_changes_out_at_fall_48(dut):
+    await check_fresh_out_at_fall_48(dut, debug=False)
+
+
+@cocotb.test(timeout_time=100, timeout_unit='us')
+async def fresh_out_changes_debug_pc_at_fall_48(dut):
+    await check_fresh_out_at_fall_48(dut, debug=True)
+
+
+async def check_fresh_out_at_fall_48(dut, debug):
+    # Initialize four distinct registers, then set both flags with CMPI.
+    # Each fresh OUT is followed by a different OUT, which cannot extend CS.
+    values = (0x96, 0x5A, 0xC3, 0xE1)
+    words = [0x1000 | (r << 8) | value for r, value in enumerate(values)]
+    words += [0x3096]
+    for r in range(4):
+        words += [0x6300 | (r << 4), 0x6300 | (((r + 1) % 4) << 4)]
+    words += [0x900F, 0x6400, 0xB011, 0x6400, 0x6400]
+    bench = StopBench(dut, words)
+    await bench.start()
+    if debug:
+        dut.ui_in.value = 0x80
+    for pc in range(5):
+        await bench.fetch(pc, pc)
+    held = 0
+    for r, pc in enumerate(range(5, 13, 2)):
+        raw = await bench.flash_rise(48)
+        assert raw.byte_address == 2 * pc and len(raw.falls_ps) == 47
+        assert int(dut.uo_out.value) == (pc if debug else held), 'display changed before fall 48'
+        await bench.tick()
+        assert len(raw.falls_ps) == 48
+        assert int(dut.uo_out.value) == (pc + 1 if debug else values[r]), (
+            'fresh OUT must retire at fall 48')
+        assert int(dut.uio_out.value) & 1 == 0, 'flash deselected at the pair boundary'
+        if debug:
+            # Reveal the fresh OUT while the adjacent word is still shifting.
+            dut.ui_in.value = 0
+            await bench.tick()
+            assert int(dut.uo_out.value) == pc + 1
+            await bench.tick()
+            assert int(dut.uo_out.value) == values[r]
+            dut.ui_in.value = 0x80
+            await bench.tick()
+            assert int(dut.uo_out.value) == values[r]
+            await bench.tick()
+            assert int(dut.uo_out.value) == pc + 1
+        await bench.fetch(pc, pc)
+        await bench.fetch(pc + 1, pc + 1)
+        assert bench.monitor.frames[pc + 1].continuation_address == 2 * (pc + 1)
+        assert raw.pulses == len(raw.falls_ps) == 64
+        assert raw.miso_bits[32:] == [int(bit) for word in words[pc:pc + 2] for bit in f'{word:016b}']
+        assert int(dut.uo_out.value) == (pc + 1 if debug else values[r]), (
+            'continued OUT must not retire on fall 64')
+        held = values[(r + 1) % 4]
+        await bench.tick()  # decode
+        assert int(dut.uo_out.value) == (pc + 1 if debug else values[r])
+        await bench.tick()  # ordinary retirement of the continuation
+        assert int(dut.uo_out.value) == (pc + 2 if debug else held)
+    for index, pc in enumerate((13, 15, 17), start=13):
+        await bench.fetch(index, pc)  # fresh headers; both flag branches must be taken
+        assert bench.monitor.frames[index].continuation_address is None
+    await bench.stay_idle(16, 17 if debug else held)
+    if debug:
+        dut.ui_in.value = 0
+        await bench.tick()
+        bench.idle(17)
+        await bench.tick()
+        bench.idle(held)  # debug cannot overwrite OUT, and OUT writes under debug
+    await bench.close()
+
+
+@cocotb.test(timeout_time=100, timeout_unit='us')
+async def halt_suppressed_out_writes_only_at_ordinary_retirement(dut):
+    bench = StopBench(dut, (0x20A5, 0x6300, 0x6400))
+    await bench.start()
+    await bench.fetch(0, 0)
+    raw = await bench.flash_rise(46)
+    assert raw.byte_address == 2
+    dut.ui_in.value = 0x40
+    for edge in ('fall 46', 'fall 47', 'fall 48', 'release', 'decode'):
+        await bench.tick()
+        assert int(dut.uo_out.value) == 0, f'suppressed OUT wrote early at {edge}'
+    await bench.tick()  # execute, not the pairing edge
+    bench.idle(0xA5)
+    assert raw.pulses == len(raw.falls_ps) == 48
+    await bench.stay_idle(2, 0xA5, cycles=5)
+    dut.ui_in.value = 0
+    await bench.fetch(2, 2)
+    assert bench.monitor.frames[2].continuation_address is None
+    await bench.stay_idle(3, 0xA5)
+    await bench.close()
+
+
+@cocotb.test(timeout_time=100, timeout_unit='us')
+async def reset_overrides_fresh_out_at_fall_48(dut):
+    bench = StopBench(dut, (0x1096, 0x11A5, 0x6300, 0x2201, 0x6310, 0x6400))
+    await bench.start()
+    for pc in range(4):
+        await bench.fetch(pc, pc)
+    raw = await bench.flash_rise(48)
+    assert raw.byte_address == 8 and len(raw.falls_ps) == 47
+    assert int(dut.uo_out.value) == 0x96
+    dut.rst_n.value = 0
+    await bench.tick()  # same edge that would otherwise display A5 and pair
+    bench.idle(0)
+    assert len(bench.monitor.frames) == 5
+    assert bench.monitor.frames[-1].aborted and raw.pulses == 48
+    dut.rst_n.value = 1
+    await bench.tick()
+    bench.idle(0)
+    await bench.tick()
+    assert int(dut.uio_out.value) == 0xF0
+    await bench.fetch(5, 0)
+    await bench.close()
+
+
 @cocotb.test(timeout_time=200, timeout_unit='us')
-@cocotb.parametrize(starter=[0x0510, 0x11A5])
+@cocotb.parametrize(starter=[0x0510, 0x11A5, 0x6300])
 async def paired_fetch_halt_resume_and_reset(dut, starter):
-    # Fresh MOV R1,R0 or LDI R1,A5; ST R1,[E1]. Requests on both sides
-    # of the fast boundary must suppress the continuation or drain the store.
-    bench = StopBench(dut, (0x20A5, starter, 0x51E1, 0x6310, 0x6400))
+    # Fresh MOV/LDI seed R1; fresh OUT reads the already-seeded R0.
+    # HALT on either side must suppress the continuation or drain the store.
+    register = 0 if starter == 0x6300 else 1
+    bench = StopBench(dut, (0x20A5, starter, 0x50E1 | (register << 8),
+                            0x6300 | (register << 4), 0x6400))
     await bench.start()
     # At rise 47 the raw level changes in time for only the first sampling
     # stage before the decision; using raw HALT or ui_meta would stop too soon.
@@ -507,16 +643,20 @@ async def paired_fetch_halt_resume_and_reset(dut, starter):
         bench.ram.data[0xE1] = 0x5A
         dut.ui_in.value = 0x80
         await bench.fetch(base, 0)
-        for _ in range(60):
-            await FallingEdge(dut.clk)
-            await Timer(10, unit='ns')
-            f = bench.monitor.active
-            if f and f.pulses == pulse:
-                break
-        else:
-            raise AssertionError('pairing boundary not reached')
+        f = await bench.flash_rise(pulse)
         dut.ui_in.value = 0xC0
         checked_edges = 0
+        if pulse == 46:
+            for _ in range(3):  # falls 46 through 48: no early PC advance
+                await bench.tick()
+                assert int(dut.uo_out.value) == 1
+            await bench.tick()  # release flash
+            assert int(dut.uo_out.value) == 1
+            await bench.tick()  # decode
+            assert int(dut.uo_out.value) == 1
+            await bench.tick()  # ordinary retirement
+            assert int(dut.uo_out.value) == 2
+            checked_edges = 6
         if pulse == 47:
             assert int(dut.uo_out.value) == 1
             await bench.tick()  # fall 47: only ui_meta has sampled HALT
@@ -530,9 +670,15 @@ async def paired_fetch_halt_resume_and_reset(dut, starter):
         await bench.stay_idle(n, stop_pc, cycles=4)
         assert bench.ram.data[0xE1] == (0x5A if stop_pc == 2 else 0xA5)
         assert len(f.falls_ps) == f.pulses == (48 if stop_pc == 2 else 64)
+        if starter == 0x6300:
+            dut.ui_in.value = 0x40
+            await bench.tick()
+            await bench.tick()
+            bench.idle(0xA5)  # including a suppressed OUT, before any later OUT executes
         dut.ui_in.value = 0
         if stop_pc == 2:
             await bench.fetch(base + 2, 2)
+            assert bench.monitor.frames[base + 2].continuation_address is None
         store = await bench.frame(base + 3)
         assert store.mosi_bytes == bytes.fromhex('02 00 00 E1 A5')
         await bench.fetch(base + 4, 3)
@@ -556,7 +702,7 @@ async def paired_fetch_halt_resume_and_reset(dut, starter):
 
 
 @cocotb.test(timeout_time=80, timeout_unit='us')
-@cocotb.parametrize(wrap_word=[0x0510, 0x11A5])
+@cocotb.parametrize(wrap_word=[0x0510, 0x11A5, 0x6300])
 async def upper_address_bits_and_pair_opcode_at_wrap_refetch(dut, wrap_word):
     # Walk the upper address lines one at a time. Return to zero with a
     # changed flag so that running the wrap successor is externally visible.
@@ -564,7 +710,12 @@ async def upper_address_bits_and_pair_opcode_at_wrap_refetch(dut, wrap_word):
              0x200: 0x8400, 0x400: 0x8800, 0x800: 0x10A5,
              0x801: 0x30A5, 0x802: 0x8FFF, 0xFFF: wrap_word}
     pcs = (0, 1, 0x200, 0x400, 0x800, 0x801, 0x802, 0xFFF, 0, 4, 5)
-    await check_flash_trace(dut, words, [(pc, 0xA5 if pc == 5 else 0) for pc in pcs])
+    if wrap_word == 0x6300:
+        words[4] = 0x6300  # retain the visible result from the wrapping OUT
+    await check_flash_trace(dut, words, [
+        (pc, 0xA5 if pc == 5 or (wrap_word == 0x6300 and index >= 8) else 0)
+        for index, pc in enumerate(pcs)
+    ])
 
 
 @cocotb.test(timeout_time=150, timeout_unit='us')
@@ -713,10 +864,15 @@ async def instruction_halt_ignores_release_and_reset_restarts_even_with_ena_low(
             bench.flash.image = b''.join(word.to_bytes(2, 'big') for word in program(stop_word))
         for pc in range(halt_pc + 1):
             await bench.fetch(start + pc, pc)
-            if 1 <= pc <= 4:
-                assert int(dut.uo_out.value) == 0, f'R{pc - 1} survived sampled reset'
-            if 9 <= pc <= 12:
-                assert int(dut.uo_out.value) == (seed[pc - 9] & 0xFF), 'register not seeded'
+            if pc < 4 or 8 <= pc < 12:
+                # Check each OUT directly: a fresh pair has retired at fall 48;
+                # a continued OUT retires two edges after the CS release.
+                frame = bench.monitor.frames[start + pc]
+                if frame.continuation_address is not None:
+                    await bench.tick()
+                    await bench.tick()
+                expected = 0 if pc < 4 else seed[pc - 8] & 0xFF
+                assert int(dut.uo_out.value) == expected, f'wrong value for OUT at PC {pc}'
         start += halt_pc + 1
         await bench.stay_idle(start, 0x78)
 

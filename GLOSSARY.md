@@ -19,7 +19,7 @@ _Unit_: instruction words, 0–4095 (12 bits)
 
 **Instruction boundary**: The point after all side effects of one instruction (including any RAM transaction) and before the next fetch.
 
-**Baseline fetch**: One flash transaction per **instruction word**, followed by decode and execute. In the **paired fetch** candidate, a header-bearing `MOV` may keep flash selected for exactly one adjacent **continuation word**. The local LDI extension trial also allows a header-bearing `LDI`. Only the first word has a transmitted command/address. See the [baseline schedule](docs/paired-fetch.md).
+**Baseline fetch**: One flash transaction per **instruction word**, followed by decode and execute. In the **paired fetch** candidate, a header-bearing `MOV` may keep flash selected for exactly one adjacent **continuation word**. The local LDI extension trial also allows a header-bearing `LDI`; the local OUT extension trial adds a header-bearing `OUT`. Neither trial lets a continuation open another pair. Only the first word has a transmitted command/address. See the [baseline schedule](docs/paired-fetch.md).
 
 ### Ports and stops
 

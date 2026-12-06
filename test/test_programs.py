@@ -41,7 +41,8 @@ class Step:
     ram: tuple[bytes, bytes] | None = None  # expected MOSI prefix, MISO payload
 
 
-async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, tail_pc=None):
+async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None,
+                    tail_pc=None, endpoint_clocks=None):
     """Check completed frames and OUT. A bin is earned at the checked successor."""
     bench = StopBench(dut, image, initial)
     await bench.start()
@@ -53,11 +54,17 @@ async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, 
     bins, durations, outputs = Counter(), defaultdict(set), []
     assert trace, 'expected at least one instruction'
 
-    async def fetch(pc):
+    def starts_pair(step, frame):
+        return (frame.continuation_address is None and step.op in ('MOV', 'LDI', 'OUT')
+                and step.pc != 0xFFF)
+
+    async def fetch(pc, step=None):
         nonlocal index
         await bench.fetch(index, pc)
         frame = bench.monitor.frames[index]
-        assert int(dut.uo_out.value) == held, f'word {pc:03X}: expected held OUT={held:02X}'
+        # A fresh paired OUT retires before the monitor publishes its word.
+        expected = step.out if step and step.op == 'OUT' and starts_pair(step, frame) else held
+        assert int(dut.uo_out.value) == expected, f'word {pc:03X}: expected OUT={expected:02X}'
         index += 1
         return frame
 
@@ -65,9 +72,8 @@ async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, 
         bins[step.op] += 1
         elapsed = clocks(flash.start_ps, end)
         continuation = flash.continuation_address is not None
-        # Uninterrupted trace: only fresh MOV/LDI away from wrap retire
-        # on the trailing fall and share CS with the adjacent word.
-        pair = not continuation and step.op in ('MOV', 'LDI') and step.pc != 0xFFF
+        # Only an eligible fresh word can share CS with the adjacent word.
+        pair = starts_pair(step, flash)
         if successor is not None:
             assert (successor.continuation_address is not None) == pair, 'wrong fresh/continued fetch'
         expected = (49 if step.op == 'HLT' else 48 if pair else
@@ -76,11 +82,9 @@ async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, 
             expected -= 32
         assert elapsed == expected, f'{step.op} at word {step.pc:03X}: {elapsed} clocks, expected {expected}'
         durations[step.op].add(elapsed)
-        if step.op == 'OUT':
-            outputs.append(int(dut.uo_out.value))  # includes repeated values (e.g. Fibonacci)
 
     for step in trace:
-        flash = await fetch(step.pc)
+        flash = await fetch(step.pc, step)
         if index >= 3 and bench.monitor.frames[index - 2].device == 'ram':
             previous_ram = bench.monitor.frames[index - 2]
             assert clocks(previous_ram.end_ps, flash.start_ps) == 2, 'RAM recovery must be two clocks'
@@ -100,6 +104,13 @@ async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, 
                 assert frame.miso_bits[32:] == wire_bits(miso), f'word {step.pc:03X}: wrong RAM read byte'
             assert int(dut.uo_out.value) == held, 'RAM access changed OUT'
             index += 1
+        if step.op == 'OUT':
+            if not starts_pair(step, flash):
+                await bench.tick()  # decode after the flash CS release
+                await bench.tick()  # ordinary retirement before the next select
+            visible = int(dut.uo_out.value)
+            assert visible == step.out, f'OUT at word {step.pc:03X}: expected {step.out:02X}'
+            outputs.append(visible)  # includes repeated values (e.g. Fibonacci)
         held, previous = step.out, (step, flash)
 
     if tail_pc is None:
@@ -114,17 +125,32 @@ async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, 
     else:
         tail = await fetch(tail_pc)
         retire(*previous, tail.start_ps, tail)
-        dut._log.info('First flash select to checked successor at PC %03X: %d CPU clocks',
-                      tail_pc, clocks(bench.monitor.frames[0].start_ps, tail.start_ps))
+        elapsed = clocks(bench.monitor.frames[0].start_ps, tail.start_ps)
+        dut._log.info('First flash select to checked successor at PC %03X: %d CPU clocks', tail_pc, elapsed)
     if tail_pc is None:
-        dut._log.info('First flash select to HLT sustained idle: %d CPU clocks',
-                      clocks(bench.monitor.frames[0].start_ps, flash.end_ps))
+        elapsed = clocks(bench.monitor.frames[0].start_ps, flash.end_ps)
+        dut._log.info('First flash select to HLT sustained idle: %d CPU clocks', elapsed)
+    if endpoint_clocks is not None:
+        assert elapsed == endpoint_clocks, f'endpoint at {elapsed} clocks, expected {endpoint_clocks}'
     assert bytes(bench.ram.data) == (initial if final is None else final), 'wrong final RAM image'
     await bench.close()
     dut._log.info('Startup: %d clock(s); checked bins: %s; clocks per bin: %s',
                   startup, dict(sorted(bins.items())),
                   {op: sorted(values) for op, values in sorted(durations.items())})
     return bins, outputs
+
+
+async def clocks_to_visible_out(dut, value, limit):
+    """Time first select and first visible target at the same clk sample offset."""
+    first = None
+    for edge in range(limit):
+        await RisingEdge(dut.clk)
+        await Timer(10, unit='ns')
+        if first is None and not (int(dut.uio_out.value) & 1):
+            first = edge
+        if first is not None and int(dut.uo_out.value) == value:
+            return edge - first
+    raise AssertionError(f'OUT did not reach {value:02X}')
 
 
 @cocotb.test(timeout_time=100, timeout_unit='us')
@@ -134,27 +160,32 @@ async def assembled_ram_round_trip(dut):
     initial[0xE0:0xE3] = bytes.fromhex('5A 0F A5')
     final = initial.copy()
     final[0xE1] = 0x96
+    timer = cocotb.start_soon(clocks_to_visible_out(dut, 0x96, 400))
     _, outputs = await run_trace(dut, assemble(program('ram_round_trip')), [
         Step(0, 'LDI'), Step(1, 'LDI'),
         Step(2, 'ST abs', ram=(bytes.fromhex('02 00 00 E1 96'), b'')),
         Step(3, 'LD ind', ram=(bytes.fromhex('03 00 00 E1'), b'\x96')),
         Step(4, 'OUT', 0x96), Step(5, 'HLT', 0x96),
-    ], initial=bytes(initial), final=bytes(final))
+    ], initial=bytes(initial), final=bytes(final), endpoint_clocks=321)
     assert outputs == [0x96]
+    out_clocks = await timer
+    dut._log.info('First flash select to RAM round-trip OUT=96: %d CPU clocks', out_clocks)
+    assert out_clocks == 304
 
 
 @cocotb.test(timeout_time=100, timeout_unit='us')
 async def paired_ram_and_halt_cycle_counts(dut):
     # Each MOV opens a pair. Independently time ST, LD and HLT from fall 48,
     # including the actual RAM frames/recovery or the start of sustained idle.
-    words = (0x2096, 0x0510, 0x51E1, 0x0520, 0x43E1, 0x6330, 0x0531, 0x6400)
+    # OUT consumes a CMPI so that the final MOV can still pair with HLT.
+    words = (0x2096, 0x0510, 0x51E1, 0x0520, 0x43E1, 0x6330, 0x3396, 0x0531, 0x6400)
     final = bytearray(256)
     final[0xE1] = 0x96
     _, outputs = await run_trace(dut, words, [
         Step(0, 'ADDI'), Step(1, 'MOV'),
         Step(2, 'ST abs', ram=(bytes.fromhex('02 00 00 E1 96'), b'')),
         Step(3, 'MOV'), Step(4, 'LD abs', ram=(bytes.fromhex('03 00 00 E1'), b'\x96')),
-        Step(5, 'OUT', 0x96), Step(6, 'MOV', 0x96), Step(7, 'HLT', 0x96),
+        Step(5, 'OUT', 0x96), Step(6, 'CMPI', 0x96), Step(7, 'MOV', 0x96), Step(8, 'HLT', 0x96),
     ], final=bytes(final))
     assert outputs == [0x96]
 
@@ -173,7 +204,8 @@ async def assembled_counter_board_delay_iteration(dut):
     # Run the actual board image through the first complete 255-count inner
     # loop and check that it enters the next outer iteration, still showing 00.
     trace = [Step(0, 'OUT'), Step(1, 'LDI'), *counter_delay_iteration(0, 40, 255)]
-    _, outputs = await run_trace(dut, assemble(program('counter')), trace, tail_pc=2)
+    _, outputs = await run_trace(dut, assemble(program('counter')), trace,
+                                 tail_pc=2, endpoint_clocks=26708)
     assert outputs == [0]
 
 
@@ -194,7 +226,7 @@ async def assembled_software_paced_counter(dut):
         for outer in (2, 1):
             trace.extend(counter_delay_iteration(value, outer, 3))
         trace.extend((Step(7, 'ADDI', value), Step(8, 'JMP', value)))
-    _, outputs = await run_trace(dut, assemble(short), trace, tail_pc=1)
+    _, outputs = await run_trace(dut, assemble(short), trace, tail_pc=1, endpoint_clocks=7300)
     assert outputs == list(range(8))
 
 
@@ -209,21 +241,13 @@ async def assembled_fibonacci(dut):
                 ('MOV', 'ADD', 'MOV', 'MOV', 'JMP'), start=2))
     # A protocol-independent timer: sample both events at the same offset from
     # clk. Keep the independent full sequence (including repeated 01) mandatory.
-    async def time_to_last_output():
-        first = None
-        for edge in range(3000):
-            await RisingEdge(dut.clk)
-            await Timer(10, unit='ns')
-            if first is None and not (int(dut.uio_out.value) & 1):
-                first = edge
-            if first is not None and int(dut.uo_out.value) == 0x0D:
-                return edge - first
-        raise AssertionError('Fibonacci did not reach 0D')
-
-    timer = cocotb.start_soon(time_to_last_output())
-    _, outputs = await run_trace(dut, assemble(program('fibonacci')), trace, tail_pc=2)
+    timer = cocotb.start_soon(clocks_to_visible_out(dut, 0x0D, 3000))
+    _, outputs = await run_trace(dut, assemble(program('fibonacci')), trace,
+                                 tail_pc=2, endpoint_clocks=1744)
     assert outputs == expected
-    dut._log.info('First flash select to Fibonacci OUT=0D: %d CPU clocks', await timer)
+    out_clocks = await timer
+    dut._log.info('First flash select to Fibonacci OUT=0D: %d CPU clocks', out_clocks)
+    assert out_clocks == 1744
 
 
 class DirectedTrace:
