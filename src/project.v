@@ -37,8 +37,12 @@ module tt_um_starhopp3r_smolcpu (
   reg [5:0] bit_count;
   reg [15:0] instruction;
   reg [7:0] ram_rx;
-  // Snapshot just the byte operands at RAM launch. This keeps the
-  // instruction and register-select muxes off the MOSI output path.
+  // Latch the one-hot write destination in DECODE, including across a RAM read.
+  // Register-register and register-indirect forms use the low-byte Rd field.
+  wire low_rd = (instruction[15:12] == 4'h0) || (instruction[15:12] == 4'h6);
+  wire [1:0] decode_rd = low_rd ? instruction[5:4] : instruction[9:8];
+  reg [3:0] rd_select;
+  // Keep instruction and register-select muxes off the MOSI output path.
   reg [7:0] data_address, store_byte;
   wire ram_indirect = (instruction[15:13] == 3'b011);
   wire [1:0] ram_dest = ram_indirect ? instruction[5:4] : instruction[9:8];
@@ -69,15 +73,14 @@ module tt_um_starhopp3r_smolcpu (
   wire [12:0] flash_byte_address = {word_pc, 1'b0};
   wire [3:0] address_bit = ~bit_count[3:0];
   wire ram_write = !ram_cs_n && (operation == OP_ST);
-  // Index the command (03 read, 02 write), zero-extended address, and
-  // any store payload directly; no wide transmit shift register.
+  // Index the command and address; serialize the captured store byte MSB first.
   wire mosi = spi_burst && ((bit_count == 6'd6) ||
       ((bit_count == 6'd7) && !ram_write) ||
       (!flash_cs_n && (bit_count >= 6'd19) && (bit_count < 6'd32) &&
        flash_byte_address[address_bit]) ||
       (!ram_cs_n && (bit_count >= 6'd24) && (bit_count < 6'd32) &&
        data_address[address_bit[2:0]]) ||
-      (ram_write && bit_count[5] && store_byte[address_bit[2:0]]));
+      (ram_write && bit_count[5] && store_byte[7]));
 
   assign uio_oe  = 8'hFB;
   assign uio_out = {1'b1, ram_cs_n, 2'b11, sck, 1'b0, mosi, flash_cs_n};
@@ -94,11 +97,18 @@ module tt_um_starhopp3r_smolcpu (
     end
   end
 
+  // No hold mux is needed: a RAM frame doesn't shift instruction or write
+  // a GPR until RELEASE. At launch and at every address bit this samples
+  // the same pre-writeback byte, including for LD Rd,[Rd].
+  always @(posedge clk)
+    data_address <= ram_indirect ? gpr[instruction[1:0]] : instruction[7:0];
+
   integer r;
   always @(posedge clk) begin
     if (!rst_n) begin
       state      <= BOUNDARY;
       operation  <= OP_STOP;
+      rd_select  <= 4'b0000;
       word_pc    <= 12'd0;
       zero_flag  <= 1'b0;
       carry_flag <= 1'b0;
@@ -125,12 +135,17 @@ module tt_um_starhopp3r_smolcpu (
           spi_burst <= 1'b0;  // Last SCK fall; keep CS low another cycle.
           state <= RELEASE;
         end else begin
+          // Counts 32..38: advance on SCK's fall, after sampling the MSB.
+          // At count 39 the final bit has been sampled; just end the burst.
+          if (ram_write && bit_count[5])
+            store_byte <= {store_byte[6:0], 1'b0};
           bit_count <= bit_count + 6'd1;
         end
         RELEASE: if (!ram_cs_n) begin
           ram_cs_n <= 1'b1;
           if (operation == OP_LD)
-            gpr[ram_dest] <= ram_rx;
+            for (r = 0; r < 4; r = r + 1)
+              if (rd_select[r]) gpr[r] <= ram_rx;
           word_pc <= word_pc + 12'd1;
           state <= BOUNDARY;
         end else begin
@@ -138,6 +153,7 @@ module tt_um_starhopp3r_smolcpu (
           state <= DECODE;
         end
         DECODE: begin
+          rd_select <= 4'b0001 << decode_rd;
           casez (instruction[15:8])
             8'h00: operation <= OP_ADD;
             8'h01: operation <= OP_SUB;
@@ -161,21 +177,22 @@ module tt_um_starhopp3r_smolcpu (
         end
         EXECUTE: begin
           case (operation)
-            OP_LDI: gpr[instruction[9:8]] <= instruction[7:0];
+            OP_LDI:
+              for (r = 0; r < 4; r = r + 1)
+                if (rd_select[r]) gpr[r] <= instruction[7:0];
             OP_OUT: out_port <= gpr[instruction[5:4]];
             OP_ADD, OP_SUB, OP_ADDI, OP_CMP, OP_CMPI: begin
               zero_flag  <= (arithmetic[7:0] == 8'd0);
               carry_flag <= arithmetic[8];
               if ((operation != OP_CMP) && (operation != OP_CMPI))
-                gpr[dest] <= arithmetic[7:0];
+                for (r = 0; r < 4; r = r + 1)
+                  if (rd_select[r]) gpr[r] <= arithmetic[7:0];
             end
             default: ;
           endcase
           if (operation == OP_STOP) begin
             state <= HALTED;
           end else if ((operation == OP_LD) || (operation == OP_ST)) begin
-            // Capture old Rs even for LD Rd,[Rd]; write back only at release.
-            data_address <= ram_indirect ? gpr[instruction[1:0]] : instruction[7:0];
             store_byte <= gpr[ram_dest];
             ram_cs_n   <= 1'b0;
             spi_burst  <= 1'b1;
