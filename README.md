@@ -1,42 +1,40 @@
-![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
+# smolcpu
 
-# Tiny Tapeout Verilog Project Template
+smolcpu is an 8-bit teaching processor written in Verilog for [Tiny Tapeout](https://tinytapeout.com/). A program can read the demo board’s switches, do arithmetic, and put a byte on the output pins. The processor fits in one GF180 tile and is designed for a 10 MHz board clock.
 
-- [Read the documentation for project](docs/info.md)
+## A three-instruction program
 
-## What is Tiny Tapeout?
+```asm
+LDI R1, 0x2A   ; Put 42 into register R1
+OUT R1         ; Copy R1 to the eight output pins
+HLT            ; Stop fetching instructions until reset
+```
 
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
+A register is a small storage location inside the CPU. This program uses one of the four byte registers, `R0`–`R3`. With the debug switch off, the output stays at `0x2A` (42 in decimal) after the CPU halts. With debug on, the pins show `0x02` instead: the word address of `HLT`.
 
-To learn more and get started, visit https://tinytapeout.com.
+**Try the assembler without a board.** Save the example as `example.asm`. From the repository root, run this with Python 3.9 or newer; no extra packages are required:
 
-## Set up your Verilog project
+```sh
+python3 tools/assemble.py example.asm -o example.bin
+```
 
-1. Add your Verilog files to the `src` folder.
-2. Edit the [info.yaml](info.yaml) and update information about your project, paying special attention to the `source_files` and `top_module` properties. If you are upgrading an existing Tiny Tapeout project, check out our [online info.yaml migration tool](https://tinytapeout.github.io/tt-yaml-upgrade-tool/).
-3. Edit [docs/info.md](docs/info.md) and add a description of your project.
-4. Adapt the testbench to your design. See [test/README.md](test/README.md) for more information.
+The six bytes in `example.bin` are `11 2A 63 10 64 00`. The assembler creates a flash image; it does not run the program or write it to a chip. For longer examples, see the [counter](test/programs/counter.asm), [Fibonacci sequence](test/programs/fibonacci.asm), and [RAM round-trip](test/programs/ram_round_trip.asm).
 
-The GitHub action will automatically build the ASIC files using [LibreLane](https://www.zerotoasiccourse.com/terminology/librelane/).
+## How the CPU works
 
-## Enable GitHub actions to build the results page
+- **Fetch:** The program counter selects one of 4,096 instruction words in external flash. The CPU reads two bytes over SPI, a serial connection that transfers one bit at a time.
+- **Execute:** Instructions can operate on registers, compare values, jump to another instruction, or read and write a byte in the 256-byte data address space in external RAM A. Programs that do not use `LD` or `ST` need only flash.
+- **Observe:** `IN` reads the switch byte; `OUT` updates the displayed byte. Switch 6 requests a pause between instructions and resumes execution when released. Unlike that pause, `HLT` requires a reset to resume. Switch 7 selects the low byte of the program counter for debugging without changing the stored output.
 
-- [Enabling GitHub Pages](https://tinytapeout.com/faq/#my-github-action-is-failing-on-the-pages-part)
+## Verification and hardware
 
-## Resources
+The [program verification report](docs/program-verification.md) records 26 passing tests on both the Verilog design and its gate-level model. The [routed timing report](docs/spi-timing/results.md) covers the CPU at the 10 MHz target. Those checks are not measurements on the workshop board: fitted memory parts, power-up behavior, and external SPI timing still need [physical qualification (#16)](https://github.com/starhopp3r/smolcpu/issues/16). Before connecting or driving hardware, read the [datasheet and board procedure](docs/info.md).
 
-- [FAQ](https://tinytapeout.com/faq/)
-- [Digital design lessons](https://tinytapeout.com/digital_design/)
-- [Learn how semiconductors work](https://tinytapeout.com/siliwiz/)
-- [Join the community](https://tinytapeout.com/discord)
-- [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
+## Explore the project
 
-## What next?
-
-- [Submit your design to the next shuttle](https://app.tinytapeout.com/).
-- Edit [this README](README.md) and explain your design, how it works, and how to test it.
-- Share your project on your social network of choice:
-  - LinkedIn [#tinytapeout](https://www.linkedin.com/search/results/content/?keywords=%23tinytapeout) [@TinyTapeout](https://www.linkedin.com/company/100708654/)
-  - Mastodon [#tinytapeout](https://chaos.social/tags/tinytapeout) [@matthewvenn](https://chaos.social/@matthewvenn)
-  - X (formerly Twitter) [#tinytapeout](https://twitter.com/hashtag/tinytapeout) [@tinytapeout](https://twitter.com/tinytapeout)
-  - Bluesky [@tinytapeout.com](https://bsky.app/profile/tinytapeout.com)
+| If you want to… | Start here |
+|---|---|
+| Read the processor design | [Verilog source](src/project.v) |
+| Write a program | [Assembler guide](tools/README.md) and [instruction set](docs/spec.md#instruction-encoding) |
+| Understand the pins, memory map, and reset | [Project specification](docs/spec.md) |
+| See how programs are tested | [Pin-level program tests](test/test_programs.py) |
