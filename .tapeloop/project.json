@@ -15,5 +15,31 @@
     "shuttle": "ttgf26d",
     "tile": "workshop",
     "chosen": "2026-12-06"
+  },
+  "research": {
+    "report": "docs/research.md",
+    "date": "2026-12-06",
+    "question": "smolcpu feasibility",
+    "basedOn": {
+      "spec": "docs/spec.md",
+      "decisions": "76fae8ea96a63711",
+      "note": "32 agreed decisions in docs/spec.md and .tapeloop/grilling.json; startup and warm-reset qualifications in ADR 0002"
+    },
+    "sections": [
+      {
+        "date": "2026-12-06",
+        "question": "What can public Tiny Tapeout sources confirm about the ttgf26d workshop kit, its SPI PMOD compatibility, and acceptance of smolcpu’s ttgf26c-pinned workflow for ttgf26d?"
+      }
+    ],
+    "completeness": "complete",
+    "credits": 165,
+    "depth": "deep",
+    "method": {
+      "rounds": 3,
+      "tracks": 14,
+      "sources": 87,
+      "origins": 27,
+      "stop": "the 3 rounds are done"
+    }
   }
 }
