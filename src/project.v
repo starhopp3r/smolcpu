@@ -18,12 +18,16 @@ module tt_um_starhopp3r_smolcpu (
 
   localparam [2:0] BOUNDARY = 3'd0, FETCH = 3'd1, RELEASE = 3'd2,
                    DECODE = 3'd3, EXECUTE = 3'd4, HALTED = 3'd5;
-  localparam [1:0] OP_STOP = 2'd0, OP_LDI = 2'd1, OP_OUT = 2'd2;
+  localparam [3:0] OP_STOP = 4'd0, OP_LDI = 4'd1, OP_OUT = 4'd2,
+                   OP_ADD = 4'd3, OP_SUB = 4'd4, OP_CMP = 4'd5,
+                   OP_ADDI = 4'd6, OP_CMPI = 4'd7, OP_JMP = 4'd8,
+                   OP_JZ = 4'd9, OP_JNZ = 4'd10, OP_JC = 4'd11, OP_JNC = 4'd12;
 
   reg [2:0] state;
-  reg [1:0] operation;
+  reg [3:0] operation;
   reg [11:0] word_pc;
   reg [7:0] gpr [0:3];
+  reg zero_flag, carry_flag;
   reg [7:0] out_port;
   reg [1:0] ui_meta, ui_sync;  // Only the two control bits are used by this slice.
 
@@ -31,6 +35,19 @@ module tt_um_starhopp3r_smolcpu (
   reg spi_burst;
   reg [5:0] bit_count;
   reg [15:0] instruction;
+
+  wire immediate = (operation == OP_ADDI) || (operation == OP_CMPI);
+  wire subtract = (operation == OP_SUB) || (operation == OP_CMP) || (operation == OP_CMPI);
+  wire [1:0] dest = immediate ? instruction[9:8] : instruction[5:4];
+  wire [7:0] left = gpr[dest];
+  wire [7:0] right = immediate ? instruction[7:0] : gpr[instruction[1:0]];
+  // A + ~B + 1 gives C=1 for no borrow, including equality.
+  wire [8:0] arithmetic = {1'b0, left} + {1'b0, right ^ {8{subtract}}} + {8'd0, subtract};
+  wire take_branch = (operation == OP_JMP) ||
+                     ((operation == OP_JZ)  &&  zero_flag) ||
+                     ((operation == OP_JNZ) && !zero_flag) ||
+                     ((operation == OP_JC)  &&  carry_flag) ||
+                     ((operation == OP_JNC) && !carry_flag);
 
   // The GF180 gate holds E while clk is low and Q idles high.
   // Invert Q for mode 0: SCK rises on falling clk, and idles low.
@@ -65,6 +82,8 @@ module tt_um_starhopp3r_smolcpu (
       state      <= BOUNDARY;
       operation  <= OP_STOP;
       word_pc    <= 12'd0;
+      zero_flag  <= 1'b0;
+      carry_flag <= 1'b0;
       out_port   <= 8'd0;
       for (r = 0; r < 4; r = r + 1)
         gpr[r] <= 8'd0;
@@ -94,24 +113,39 @@ module tt_um_starhopp3r_smolcpu (
           state <= DECODE;
         end
         DECODE: begin
-          if (instruction[15:12] == 4'h1)
-            operation <= OP_LDI;
-          else if (instruction[15:8] == 8'h63)
-            operation <= OP_OUT;
-          else  // HLT and operations not yet implemented by this slice.
-            operation <= OP_STOP;
+          casez (instruction[15:8])
+            8'h00: operation <= OP_ADD;
+            8'h01: operation <= OP_SUB;
+            8'h06: operation <= OP_CMP;
+            8'h1?: operation <= OP_LDI;
+            8'h2?: operation <= OP_ADDI;
+            8'h3?: operation <= OP_CMPI;
+            8'h63: operation <= OP_OUT;
+            8'h8?: operation <= OP_JMP;
+            8'h9?: operation <= OP_JZ;
+            8'hA?: operation <= OP_JNZ;
+            8'hB?: operation <= OP_JC;
+            8'hC?: operation <= OP_JNC;
+            default: operation <= OP_STOP;  // HLT and unimplemented operations.
+          endcase
           state <= EXECUTE;
         end
         EXECUTE: begin
           case (operation)
             OP_LDI: gpr[instruction[9:8]] <= instruction[7:0];
             OP_OUT: out_port <= gpr[instruction[5:4]];
+            OP_ADD, OP_SUB, OP_ADDI, OP_CMP, OP_CMPI: begin
+              zero_flag  <= (arithmetic[7:0] == 8'd0);
+              carry_flag <= arithmetic[8];
+              if ((operation != OP_CMP) && (operation != OP_CMPI))
+                gpr[dest] <= arithmetic[7:0];
+            end
             default: ;
           endcase
           if (operation == OP_STOP) begin
             state <= HALTED;
           end else begin
-            word_pc <= word_pc + 12'd1;
+            word_pc <= take_branch ? instruction[11:0] : word_pc + 12'd1;
             state <= BOUNDARY;
           end
         end

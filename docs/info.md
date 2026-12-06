@@ -1,20 +1,27 @@
 ## How it works
 
-smolcpu is an 8-bit teaching CPU. The first-program implementation fetches from SPI flash and executes `LDI`, `OUT`, and `HLT`. The rest of the instruction set, including arithmetic, branches, `IN`, and RAM loads and stores, is a design target described in [the specification](spec.md), not implemented in this version.
+smolcpu is an 8-bit teaching CPU. This version fetches from SPI flash and supports addition, subtraction, comparison, jumps and branches, `LDI`, `OUT`, and `HLT`. The other operations in [the specification](spec.md), including `IN` and RAM loads and stores, are not implemented in this version.
 
 The 12-bit word program counter (PC) is doubled to form a flash byte address. Each instruction takes a fresh mode-0 SPI read: command `03`, three address bytes, then a 16-bit instruction returned high byte first. The bus sends bits most significant first, with 48 clock pulses per fetch and no dummy clocks. Only flash is selected in this version.
 
 | Word | Instruction | Effect |
 |---|---|---|
+| `00ds`, `01ds` | `ADD Rd, Rs`, `SUB Rd, Rs` | Add or subtract two register bytes, writing the low eight bits to Rd. |
+| `06ds` | `CMP Rd, Rs` | Set the flags as for subtraction without writing Rd. |
 | `1dkk` | `LDI Rd, kk` | Load an 8-bit constant into one of four byte registers, R0–R3. |
+| `2dkk`, `3dkk` | `ADDI Rd, kk`, `CMPI Rd, kk` | Add or compare with an 8-bit constant. Compare leaves Rd unchanged. |
 | `63d0` | `OUT Rd` | Copy a register to the display latch; the byte stays there until the next OUT or reset. |
 | `6400` | `HLT` | Stop fetching and hold the address of this instruction until reset. |
+| `8ttt` | `JMP ttt` | Jump to an absolute word address. |
+| `9ttt`, `Attt`, `Bttt`, `Cttt` | `JZ`, `JNZ`, `JC`, `JNC` | Jump to absolute word address `ttt` if Z is set, Z is clear, C is set, or C is clear, respectively. |
 
-A rising clock edge with reset low clears the PC, registers and OUT, and returns SPI to idle. `IN7_DEBUG` selects the low byte of the word PC instead of OUT after synchronization; it does not change OUT. `IN6_HALT` is a separate synchronized boundary pause in the RTL. The first-program test uses `HLT`, not that pause input, and does not establish a worst-case pause latency.
+Arithmetic and compare set Z when the low eight result bits are zero. C is carry-out for add and means no borrow for subtract or compare (unsigned left ≥ right). Other implemented instructions preserve the flags. Sequential execution, including a branch not taken, advances the word PC from `FFF` to `000` on wrap.
+
+A rising clock edge with reset low clears the PC, registers, flags and OUT, and returns SPI to idle. `IN7_DEBUG` selects the low byte of the word PC instead of OUT after synchronization; it does not change OUT. `IN6_HALT` is a separate synchronized boundary pause in the RTL. The first-program test uses `HLT`, not that pause input, and does not establish a worst-case pause latency.
 
 ## How to test
 
-**Verified in simulation.** The RTL and functional gate-level tests run the same six-byte flash image, **`11 2A 63 10 64 00`** (`LDI R1,0x2A; OUT R1; HLT`). They check reads at flash byte offsets 0, 2, and 4; the edge count and byte order; OUT=`2A`; debug PC=`02`; no further fetch after `HLT`; and reset to idle followed by restart at address zero. These tests do not verify board timing or the physical PMOD.
+**Verified in simulation.** The RTL and functional gate-level tests run the same six-byte flash image, **`11 2A 63 10 64 00`** (`LDI R1,0x2A; OUT R1; HLT`). They check reads at flash byte offsets 0, 2, and 4; the edge count and byte order; OUT=`2A`; debug PC=`02`; no further fetch after `HLT`; and reset to idle followed by restart at address zero. Pin-level arithmetic and branch tests also check results through OUT and fetch addresses on the flash bus, including both paths of each conditional branch and sequential PC wrap. These tests do not verify board timing or the physical PMOD.
 
 **Board procedure, pending qualification.** Verify the fitted PMOD, power ramp, shared-bus handoff and SPI timing before using the procedure below. Do not use reset alone to transfer ownership of the bus.
 
@@ -24,6 +31,6 @@ A rising clock edge with reset low clears the PC, registers and OUT, and returns
 
 ## External hardware
 
-Tiny Tapeout demo board with a compatible 3.3 V QSPI PMOD on BIDIR, operated in **single-lane SPI**. Flash is required; the first-program implementation does not access RAM. The reference v2.2 PMOD uses W25Q128JV flash. Verify the fitted part markings, orientation, supply, chip-select routing, clock-capacitor link, ramp bias and loading before using the provisional pinout. See [the board timing plan](spi-board-timing.md) for the checks still needed.
+Tiny Tapeout demo board with a compatible 3.3 V QSPI PMOD on BIDIR, operated in **single-lane SPI**. Flash is required; this version does not access RAM. The reference v2.2 PMOD uses W25Q128JV flash. Verify the fitted part markings, orientation, supply, chip-select routing, clock-capacitor link, ramp bias and loading before using the provisional pinout. See [the board timing plan](spi-board-timing.md) for the checks still needed.
 
 In bidirectional pin order 0–7 the connector is `FLASH_CS_N`, `MOSI`, `MISO`, `SCK`, `SD2_HIGH`, `SD3_HIGH`, `RAM_A_CS_N`, and `RAM_B_CS_N`. Only `MISO` is a CPU input. SD2/SD3 and both RAM selects stay high in this version; SPI idle also has `FLASH_CS_N` high and `SCK` and `MOSI` low. Observe the output byte using the board's output readback or an appropriate LED display.
