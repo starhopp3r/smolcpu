@@ -38,6 +38,10 @@
   "SYNTH_BUFFER_CELL": "gf180mcu_fd_sc_mcu7t5v0__buf_2/I/Z",
   "RUN_POST_GRT_DESIGN_REPAIR": true,
   "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 35,
+  "MANUAL_GLOBAL_PLACEMENTS": {
+    "_1034_": {"location": [278.88, 78.40], "orientation": "FS"},
+    "_1028_": {"location": [271.04, 86.24], "orientation": "FS"}
+  },
   "RUN_POST_GRT_RESIZER_TIMING": true,
 
   "//": "Add intermediate clock-tree buffers to avoid overloading the register-clock root.",
