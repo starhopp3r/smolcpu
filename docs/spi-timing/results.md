@@ -38,6 +38,8 @@ The repository script reproduced the earlier scratch result exactly: **98.14217 
 Baseline generic SDC SHA256: `f2f0e6c734b72da6273b52fa4dabd36c53b0c6562701fa6b72beda9515771d65`.
 Archived generic summary SHA256: `4e2480e92d2f5c188fa037f18b34d87d94609feb101168c339f20d8e18bcabd4`.
 
+The separate [GF26d draft pad pilot](../../verification/gf26d-pad-tt/README.md) measures A→PAD for IE=1 and IE=0 in the same TT transistor-level fixture. It is one diagnostic operating point, not an external min/max delay; none of the routed budgets here use it.
+
 ## Method and limits
 
 - SCK is related to clk, generated at `uio_out[3]` with edges `{2 3 4}`. Full MOSI clock paths verify propagation through `sck_gate/Q`, inversion and routed output; MISO paths show propagated SCK falling launch versus CPU falling capture. Gate-enable checks use the library arcs at `sck_gate/E`.

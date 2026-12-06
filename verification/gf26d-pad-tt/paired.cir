@@ -1,0 +1,40 @@
+GF26d draft OCD bi_24t schematic: paired IE comparison, one diagnostic TT point
+.include /models/design.ngspice
+.lib /models/sm141064.spice typical
+.lib /models/sm141064.spice res_typical
+.lib /models/sm141064.spice diode_typical
+.lib /models/sm141064.spice moscap_typical
+.include /models/pad.spice
+.temp 25
+* Bin multifinger MOS devices by finger width (e.g. driver XM18: 120 um, nf=2).
+.options wnflag=1 reltol=1e-4
+* The compiled pad library also declares these four names .GLOBAL.
+Vcore VDD 0 3.30
+Vio DVDD 0 3.30
+VcoreGnd VSS 0 0
+VioGnd DVSS 0 0
+* Linear full ramp 625 ps => 500 ps from 10% to 90%. Single pulse in the time window.
+Va a 0 PULSE(0 3.30 20n 625p 625p 30n 100n)
+* Pin order from the packaged .subckt: A CS DVDD DVSS IE OE PAD PD PU SL VDD VSS Y
+Xie0 a VSS DVDD DVSS VSS VDD pad0 VSS VSS VSS VDD VSS y0 gf180mcu_ocd_io__bi_24t
+Xie1 a VSS DVDD DVSS VDD VDD pad1 VSS VSS VSS VDD VSS y1 gf180mcu_ocd_io__bi_24t
+* Added external capacitances, not total capacitance including the modeled devices.
+Cpad0 pad0 0 10p
+Cpad1 pad1 0 10p
+Cy0 y0 0 0.1p
+Cy1 y1 0 0.1p
+.save v(a) v(pad0) v(pad1) v(y0) v(y1)
+.tran 10p 80n 0 10p
+.control
+set numdgt=15
+run
+meas tran delay_rise_ie0 TRIG v(a) VAL=1.65 RISE=1 TARG v(pad0) VAL=1.65 RISE=1
+meas tran delay_fall_ie0 TRIG v(a) VAL=1.65 FALL=1 TARG v(pad0) VAL=1.65 FALL=1
+meas tran delay_rise_ie1 TRIG v(a) VAL=1.65 RISE=1 TARG v(pad1) VAL=1.65 RISE=1
+meas tran delay_fall_ie1 TRIG v(a) VAL=1.65 FALL=1 TARG v(pad1) VAL=1.65 FALL=1
+set wr_vecnames
+set wr_singlescale
+wrdata wave.txt v(a) v(pad0) v(pad1) v(y0) v(y1)
+quit
+.endc
+.end
