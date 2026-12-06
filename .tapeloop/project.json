@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "template": "gf",
+  "pdk": "gf180mcuD",
+  "createdFrom": {
+    "repository": "https://github.com/TinyTapeout/ttgf-verilog-template",
+    "commit": "e0d770f2c5683019858465324f6a4c36e94504db",
+    "shuttle": "ttgf26c"
+  },
+  "createdAt": "2026-12-06T01:11:50.305Z",
+  "baseline": {
+    "src": "42ac9c957148838b"
+  },
+  "shuttleChoice": {
+    "shuttle": "ttgf26d",
+    "tile": "workshop",
+    "chosen": "2026-12-06"
+  }
+}
