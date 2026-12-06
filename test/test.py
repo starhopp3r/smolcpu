@@ -441,6 +441,66 @@ class StopBench:
         raise AssertionError(f'RAM pulse {pulse} not seen')
 
 
+@cocotb.test(timeout_time=150, timeout_unit='us')
+async def reset_has_unconditional_deselected_cycle(dut):
+    # LD R0,[E1]; ST R0,[E2]; HLT. Observe only the pins. Do not assume
+    # anything about the addressed RAM byte immediately after a store abort.
+    bench = StopBench(dut, (0x40E1, 0x50E2, 0x6400), bytes(225) + b'\x96')
+    await bench.start()
+
+    async def restart():
+        # Count from the LAST sampled low edge, even on repeated reset.
+        await bench.tick()
+        bench.idle(0)
+        await bench.tick()
+        assert int(dut.uio_out.value) == 0xF0, 'expected first flash select on edge two'
+        assert bench.monitor.active.device == 'flash'
+
+    async def sampled_reset(edges, active=None):
+        prior = int(dut.uio_out.value)
+        count = len(bench.monitor.frames)
+        dut.rst_n.value = 0
+        await Timer(5, unit='ns')
+        assert int(dut.uio_out.value) == prior, 'reset acted before a rising edge'
+        for _ in range(edges):
+            await bench.tick()
+            bench.idle(0)
+        if active is not None:
+            assert bench.monitor.frames[count:] == [active] and active.aborted
+        else:
+            assert len(bench.monitor.frames) == count
+        dut.rst_n.value = 1
+        await restart()
+
+    await restart()  # cold, two reset samples
+    # Abort the first flash read on an active SCK phase, before its header ends.
+    await FallingEdge(dut.clk)
+    await Timer(10, unit='ns')
+    flash = bench.monitor.active
+    assert flash.pulses == 1
+    await sampled_reset(1, flash)
+    await bench.fetch(1, 0)
+    await sampled_reset(1, await bench.ram_pulse(35))  # mid-LD
+    await bench.fetch(3, 0)
+    load = await bench.frame(4)
+    assert load.device == 'ram' and not load.aborted and load.header == bytes.fromhex('03 00 00 E1')
+    await bench.fetch(5, 1)
+    await sampled_reset(1, await bench.ram_pulse(35))  # mid-ST
+    # Execute again from word zero, not the interrupted word's successor.
+    await bench.fetch(7, 0)
+    await bench.frame(8)
+    await bench.fetch(9, 1)
+    store = await bench.frame(10)
+    assert store.mosi_bytes == bytes.fromhex('02 00 00 E2 96') and not store.aborted
+    await bench.fetch(11, 2)
+    await bench.stay_idle(12, 0)
+    await sampled_reset(1)  # idle, exactly one sampled edge
+    await bench.fetch(12, 0)
+    await sampled_reset(3, await bench.ram_pulse(2))  # repeated sampled edges
+    await bench.fetch(14, 0)
+    await bench.close()
+
+
 @cocotb.test(timeout_time=1, timeout_unit='ms')
 async def input_byte_includes_halt_and_debug_and_preserves_flags(dut):
     bench = StopBench(dut, (

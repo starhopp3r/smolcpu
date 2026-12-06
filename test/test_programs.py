@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 
 import cocotb
-from cocotb.triggers import Timer
+from cocotb.triggers import RisingEdge, Timer
 from cocotb.utils import get_sim_time
 
 from test import StopBench
@@ -80,7 +80,7 @@ async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, 
             assert clocks(previous_ram.start_ps, previous_ram.end_ps) == 41, 'do not extend active RAM frame'
         if previous is None:
             startup = clocks(last_reset_edge, flash.start_ps)
-            assert startup == 1, f'first fetch after {startup} clocks, expected 1'
+            assert startup == 2, f'first fetch after {startup} clocks, expected 2'
         else:
             retire(*previous, flash.start_ps)
         if step.ram is not None:
@@ -106,6 +106,9 @@ async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, 
     else:
         tail = await fetch(tail_pc)
         retire(*previous, tail.start_ps)
+    if tail_pc is None:
+        dut._log.info('First flash select to HLT sustained idle: %d CPU clocks',
+                      clocks(bench.monitor.frames[0].start_ps, flash.end_ps))
     assert bytes(bench.ram.data) == (initial if final is None else final), 'wrong final RAM image'
     await bench.close()
     dut._log.info('Startup: %d clock(s); checked bins: %s; clocks per bin: %s',
@@ -178,8 +181,23 @@ async def assembled_fibonacci(dut):
         if index < len(expected) - 1:
             trace.extend(Step(pc, op, value) for pc, op in enumerate(
                 ('MOV', 'ADD', 'MOV', 'MOV', 'JMP'), start=2))
+    # A protocol-independent timer: sample both events at the same offset from
+    # clk. Keep the independent full sequence (including repeated 01) mandatory.
+    async def time_to_last_output():
+        first = None
+        for edge in range(3000):
+            await RisingEdge(dut.clk)
+            await Timer(10, unit='ns')
+            if first is None and not (int(dut.uio_out.value) & 1):
+                first = edge
+            if first is not None and int(dut.uo_out.value) == 0x0D:
+                return edge - first
+        raise AssertionError('Fibonacci did not reach 0D')
+
+    timer = cocotb.start_soon(time_to_last_output())
     _, outputs = await run_trace(dut, assemble(program('fibonacci')), trace, tail_pc=2)
     assert outputs == expected
+    dut._log.info('First flash select to Fibonacci OUT=0D: %d CPU clocks', await timer)
 
 
 class DirectedTrace:

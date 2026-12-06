@@ -119,9 +119,11 @@ Brief of 2026-12-06 in [docs/research.md](research.md). Open qualifications:
 
 - Identify the fitted workshop PMOD revision and part grades, supply, CS connections, clock-cap jumper and power-ramp bias. Qualify loading/edge/round-trip delay on the actual board. The documented v2.2 pin order is not physical inspection; no generic GF GPIO speed/drive limits are assumed.
 - Verify CI and submission acceptance for smolcpu's final `ttgf26d` revision. An exact GF26d Verilog import used `@ttgf26c`, so the label alone is not a blocker; that precedent is not a guarantee for this project (research [F19.2](research.md#f19-2) and [F19.3](research.md#f19-3)).
-- The retained-flop calibration is archived separately. The #7 first-program slice has local harden and gate-level results at the 100 ns implementation target with generic constraints. For the final CPU, see the [routed fit, generic timing and conditional SPI budgets](spi-timing/results.md) and the [simulated instruction counts and boundary-halt bound](program-verification.md). Fitted-board SPI timing remains unverified.
+- The retained-flop calibration is archived separately. The #7 first-program slice has local harden and gate-level results at the 100 ns implementation target with generic constraints. For the reset-recovery trial, see its [new route and SPI budgets](reset-trial.md). For release baseline `aa4155e`, see its [routed fit, generic timing and conditional SPI budgets](spi-timing/results.md) and the [simulated instruction counts and boundary-halt bound](program-verification.md). Fitted-board SPI timing remains unverified.
 
 ## Decisions and assumptions
+
+- **Agreed — unconditional reset recovery (2026-12-06):** Reset still clears architectural state and deselects flash, RAM A and RAM B on the sampled low edge. Keep all three deselected on the first rising edge after release; the earliest PC-zero fetch is on the second rising edge after the last sampled reset. This applies to cold, idle, aborted and repeated reset alike; no abort detector. No other frame, ordinary halt or restart limit changes. Do not infer completed or rolled-back memory operations on abort.
 
 - **Agreed — #13 recovery margin (2026-12-06):** Add one deselected cycle after each completed RAM transfer, then enter the instruction boundary. Preserve 10 MHz SCK, 40 RAM pulses, the active-frame schedule, reset semantics, pins and 1x1 tile. Update LD/ST timing from 93 to 94 cycles and verify the revised 97-cycle functional halt bound. Do not interpret this as board timing sign-off.
 

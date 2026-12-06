@@ -14,7 +14,7 @@ python3 tools/assemble.py test/programs/counter.asm -o counter.bin
 
 ## Pin-trace clock counts
 
-Both RTL and functional gate-level tests use a 100 ns CPU clock. For the #13 recovery change, RTL run `20261206T075607Z-test` and gate-level run `20261206T075854Z-gl-test` each passed 26/26, with harden `20261206T075640Z-harden`. The tests assert these counts for the current implementation. Count from the falling edge of flash CS to the falling edge of the next flash CS in uninterrupted runs, except where noted:
+Both RTL and functional gate-level tests use a 100 ns CPU clock. For the #13 recovery change, RTL run `20261206T075607Z-test` and gate-level run `20261206T075854Z-gl-test` each passed 26/26, with harden `20261206T075640Z-harden`. Those baseline runs measured a one-clock startup; the unconditional reset-recovery trial (`112030Z-test`, `112253Z-gl-test`, 27/27 each) changes only the startup row below. Count from the falling edge of flash CS to the falling edge of the next flash CS in uninterrupted runs, except where noted:
 
 | Class | CPU clocks |
 |---|---:|
@@ -22,7 +22,9 @@ Both RTL and functional gate-level tests use a 100 ns CPU clock. For the #13 rec
 | JMP and each conditional taken or fallthrough | 52 |
 | LD, ST (absolute and indirect) | 94 |
 | HLT fetch start to bus idle (CS release, then no more traffic) | 49 |
-| Startup: last sampled reset edge to first flash select | 1 |
+| Startup: last sampled reset edge to first flash select | 2 |
+
+`reset_has_unconditional_deselected_cycle` checks cold, idle, repeated, and one-edge resets during a flash fetch, LD and ST. From the last sampled low edge the first released edge is idle and the second selects flash at word zero. Interrupted stores have no rollback guarantee. See the [reset route and budgets](reset-trial.md).
 
 The internal HLT state transition is not a pin event. The pin result checks the start of sustained bus idle and separately checks that debug shows the HLT's PC.
 

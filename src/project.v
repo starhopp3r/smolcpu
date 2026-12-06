@@ -18,7 +18,7 @@ module tt_um_starhopp3r_smolcpu (
 
   localparam [2:0] BOUNDARY = 3'd0, TRANSFER = 3'd1, RELEASE = 3'd2,
                    DECODE = 3'd3, EXECUTE = 3'd4, HALTED = 3'd5,
-                   RAM_RECOVERY = 3'd6;
+                   BUS_RECOVERY = 3'd6;
   localparam [4:0] OP_STOP = 5'd0, OP_LDI = 5'd1, OP_OUT = 5'd2,
                    OP_ADD = 5'd3, OP_SUB = 5'd4, OP_CMP = 5'd5,
                    OP_ADDI = 5'd6, OP_CMPI = 5'd7, OP_JMP = 5'd8,
@@ -122,7 +122,7 @@ module tt_um_starhopp3r_smolcpu (
   integer r;
   always @(posedge clk) begin
     if (!rst_n) begin
-      state      <= BOUNDARY;
+      state      <= BUS_RECOVERY; // Unconditional, including cold and idle reset.
       operation  <= OP_STOP;
       rd_select  <= 4'b0000;
       word_pc    <= 12'd0;
@@ -163,7 +163,7 @@ module tt_um_starhopp3r_smolcpu (
             for (r = 0; r < 4; r = r + 1)
               if (rd_select[r]) gpr[r] <= ram_rx;
           word_pc <= word_pc + 12'd1;
-          state <= RAM_RECOVERY;
+          state <= BUS_RECOVERY;
         end else begin
           flash_cs_n <= 1'b1;
           state <= DECODE;
@@ -234,7 +234,7 @@ module tt_um_starhopp3r_smolcpu (
           end
         end
         // CS is already high: add margin without stretching an active frame.
-        RAM_RECOVERY: state <= BOUNDARY;
+        BUS_RECOVERY: state <= BOUNDARY;
         HALTED: ;
         default: state <= HALTED;
       endcase
