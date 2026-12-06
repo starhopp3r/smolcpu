@@ -50,7 +50,7 @@ Fallback order (from `docs/spec.md`, not measured savings): remove the debug out
 
 ## Requirements checklist
 
-- [ ] Follow the local teaching contract (`docs/spec.md`): readable Verilog-2001, four general registers unless a documented cut is necessary; datasheet has encoding table, block diagram, FSM, memory map, demo-board instructions. Match all pins, `tiles: "1x1"` and `clock_hz: 10000000` across spec, RTL and metadata; docs check alone does not verify agreement.
+- [ ] Follow the design requirements in `docs/spec.md`: readable Verilog-2001, four general registers unless a documented cut is necessary; datasheet has encoding table, block diagram, FSM, memory map, demo-board instructions. Match all pins, `tiles: "1x1"` and `clock_hz: 10000000` across spec, RTL and metadata; docs check alone does not verify agreement.
 - [ ] Verify revision/markings and CS continuity against the [PMOD schematic][board]. Single SPI, MISO always an input, all other selects inactive.
 - [ ] Frame flash reads per [Winbond §8.2.6][flash], two bytes at byte address `2*PC` in the assembler's order.
 - [ ] Complete the [AP Memory][ram] power-up/reset procedure, bound every read/write CS pulse and obey recovery, duty, edge and load limits.

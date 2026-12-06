@@ -3,7 +3,7 @@
 From the repository root, with Python 3.9 or newer and no extra packages:
 
 ```sh
-python3 tools/assemble.py program.asm -o program.bin
+python3 tools/assemble.py test/programs/counter.asm -o counter.bin
 python3 -B -m unittest discover -s tools -v
 ```
 
@@ -22,12 +22,4 @@ labels or numeric **word** addresses (0–4095). Numbers are unsigned decimal or
 `0x` hexadecimal. Use `[0xE1]` for absolute RAM addresses and `[R2]` for indirect
 ones. See the [instruction encodings](../docs/spec.md#instruction-encoding).
 
-For example, `program.asm`:
-
-```asm
-    LDI R1, 0x2A
-    OUT R1
-    HLT
-```
-
-This produces `11 2A 63 10 64 00`.
+For a walkthrough of the counter loops and expected output, see the [counter demo](../README.md#a-software-paced-8-bit-counter).

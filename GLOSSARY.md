@@ -1,6 +1,6 @@
 # smolcpu
 
-A one-tile teaching CPU for students who want to assemble a program and watch it run on the demo board.
+Terms used in the smolcpu instruction set, SPI protocol and demo-board interface.
 
 ## Language
 
@@ -19,7 +19,7 @@ _Unit_: instruction words, 0–4095 (12 bits)
 
 **Instruction boundary**: The point after all side effects of one instruction (including any RAM transaction) and before the next fetch.
 
-**Baseline fetch**: One flash transaction per **instruction word**, followed by decode and execute. In the **paired fetch** candidate, a header-bearing `MOV` may keep flash selected for exactly one adjacent **continuation word**. The local LDI extension trial also allows a header-bearing `LDI`; the local OUT extension trial adds a header-bearing `OUT`. Neither trial lets a continuation open another pair. Only the first word has a transmitted command/address. See the [baseline schedule](docs/paired-fetch.md).
+**Fresh fetch**: A flash read that sends a command and address for the first **instruction word**. In a **paired fetch**, a fresh `MOV`, `LDI` or `OUT` retires on falling SCK edge 48 if synchronized HALT is low and the word PC is not `FFF`. Flash stays selected for one adjacent **continuation word** without a second header. A continuation cannot start another pair. See the [fetch schedule](docs/info.md#how-it-works).
 
 ### Ports and stops
 

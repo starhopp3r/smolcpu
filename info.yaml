@@ -3,7 +3,7 @@ project:
   title:        "smolcpu" # Project title
   author:       "Nikhil Raghavendra" # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "A one-tile, 8-bit teaching CPU that runs assembled programs from SPI flash and shows their output on the Tiny Tapeout demo board." # One line description of what your project does
+  description:  "An 8-bit CPU that runs programs from SPI flash and writes an 8-bit output port on the Tiny Tapeout demo board." # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     10000000       # Clock frequency in Hz (or 0 if not applicable)
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Teaching programs and an independent, pin-level architectural scoreboard."""
+"""Run assembled programs and check their behavior at the CPU pins."""
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass

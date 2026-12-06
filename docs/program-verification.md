@@ -1,4 +1,4 @@
-# Teaching programs and pin-level verification (#12)
+# Program workloads and pin-level verification
 
 Assemble from the repository root (example):
 
@@ -6,15 +6,26 @@ Assemble from the repository root (example):
 python3 tools/assemble.py test/programs/counter.asm -o counter.bin
 ```
 
-- [Counter](../test/programs/counter.asm): checks `00 01 02 03 04 05 06 07`. The board image delays by about 106 ms per value at 10 MHz (40 × 255 loop iterations). One pin test runs the unmodified board image through all 255 counts of the first inner delay loop and into the second outer iteration. The eight-output test shortens just the two loop counts to 2 × 3, so it still checks both branch outcomes. The full 106 ms between OUT changes has not been run on the pins.
-- [Fibonacci](../test/programs/fibonacci.asm): checks `00 01 01 02 03 05 08 0D`, including both consecutive outputs of `01`.
-- [RAM round-trip](../test/programs/ram_round_trip.asm): writes `96` to `E1`, reads it back in indirect mode, shows `96` and halts. Checks the exact SPI bytes and the complete final RAM image, including unchanged neighbors.
+## Measured workloads on `main` at `e343844`
+
+The RTL and functional gate-level suites each passed 41/41. Both counted CPU clocks from the first flash select (not from reset) to the following pin events. Source: [final run IDs and log lines](out-pair-trial.md#workloads-and-tests).
+
+| Program | Checked endpoint | Clocks, RTL and GL |
+|---|---|---:|
+| [Counter](../test/programs/counter.asm), original 40 × 255 | First full inner loop finished; next outer iteration at word PC `002`, OUT still `00` | 26,708 |
+| Same program, only delay counts shortened to 2 × 3 | Eight outputs `00` through `07`, then checked successor PC `001` | 7,300 |
+| [Fibonacci](../test/programs/fibonacci.asm) | Sequence `00 01 01 02 03 05 08 0D`; visible `0D` and checked successor PC `002` | 1,744 for each endpoint |
+| [RAM round-trip](../test/programs/ram_round_trip.asm) | Store `96` at `E1`, read it back indirectly; visible `96`, then sustained HLT idle; all 256 final RAM bytes checked | 304 to OUT; 321 to idle |
+
+**Calculated cadence, not an end-to-end test:** between steady increments the board image executes 20,524 instructions. One `OUT` and 40 inner-loop `LDI` instructions start pairs. Each saves 36 clocks compared with two ordinary fresh words: `20,524 × 52 − 41 × 36 = 1,065,772` clocks, or **106.5772 ms at 10 MHz**. Neither a full interval in that image nor output on a physical board was timed.
 
 [`test_programs.py`](../test/test_programs.py) uses hand-derived expected fetch PCs, OUT values and RAM transactions, not an oracle decoded from the assembler output. The directed test checks all **27 bins** (each instruction/address mode, split into taken and fallthrough for JZ/JNZ/JC/JNC). It uses distinct successor PCs for both branch outcomes, shows all four registers, and checks flag preservation, including both LD/ST modes with C and Z set and cleared. Bins are counted after the successor and held OUT are checked; HLT instead requires a quiet bus and held PC.
 
-## Paired-fetch candidate
+## Instruction timing on `e343844`
 
-The current trial's full-suite evidence, fixed-work clocks, and distinction between fresh, pairing and continued instructions are in [paired fetch](paired-fetch.md). The following table describes the **pre-pair** schedules; the 94-clock worst case and 97-clock functional halt bound still apply.
+With no user pause, a fresh unpaired ordinary word (including either branch outcome) took 52 CPU clocks to the next word start, LD/ST took 94, and HLT took 49 to the start of sustained bus idle. A pairing MOV, LDI or OUT took 48 clocks to the continuation start; the continuation took 20 if ordinary, 62 if LD/ST, or 17 to HLT idle. Startup took two rising edges after the last sampled reset. These are pin events, not internal HLT-state timestamps.
+
+The boundary-halt sweep covered 188 request phases for a fresh store and 124 for a continued store. In both RTL and GL the worst request to recovered idle took **95.9 clocks**, within the **97-clock functional bound** (9.70 µs at 10 MHz). This is a digital drain bound, not a measured board handoff. [#16](https://github.com/starhopp3r/smolcpu/issues/16) tracks the fitted board.
 
 ## Historical single-word pin-trace clock counts
 
@@ -32,7 +43,7 @@ Both RTL and functional gate-level tests use a 100 ns CPU clock. For the #13 rec
 
 The internal HLT state transition is not a pin event. The pin result checks the start of sustained bus idle and separately checks that debug shows the HLT's PC.
 
-## Boundary halt
+## Historical single-word boundary-halt sweep
 
 The longest instruction with full deselected recovery is 94 clocks: 49 for fetch and CS tail, 2 for decode/execute, 41 for the RAM burst and CS tail, 2 for recovery. Add two synchronizer samples and one clock for asynchronous phase/boundary observation: **97 clocks (9.70 µs)** in the digital schedule. The extra cycle is entirely after RAM CS release; the 40-pulse active RAM frame remains 4.10 µs nominal.
 
