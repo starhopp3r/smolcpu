@@ -14,13 +14,13 @@ python3 tools/assemble.py test/programs/counter.asm -o counter.bin
 
 ## Pin-trace clock counts
 
-Both RTL and functional gate-level runs use a 100 ns CPU clock. The tests assert these counts for the current implementation. Count from the falling edge of flash CS to the falling edge of the next flash CS in uninterrupted runs, except where noted:
+Both RTL and functional gate-level tests use a 100 ns CPU clock. For the #13 recovery change, RTL run `20261206T075607Z-test` and gate-level run `20261206T075854Z-gl-test` each passed 26/26, with harden `20261206T075640Z-harden`. The tests assert these counts for the current implementation. Count from the falling edge of flash CS to the falling edge of the next flash CS in uninterrupted runs, except where noted:
 
 | Class | CPU clocks |
 |---|---:|
 | Register, immediate, IN, OUT | 52 |
 | JMP and each conditional taken or fallthrough | 52 |
-| LD, ST (absolute and indirect) | 93 |
+| LD, ST (absolute and indirect) | 94 |
 | HLT fetch start to bus idle (CS release, then no more traffic) | 49 |
 | Startup: last sampled reset edge to first flash select | 1 |
 
@@ -28,8 +28,10 @@ The internal HLT state transition is not a pin event. The pin result checks the 
 
 ## Boundary halt
 
-The longest instruction with full deselected recovery is 93 clocks: 49 for fetch and CS tail, 2 for decode/execute, 41 for the RAM burst and CS tail, 1 for recovery. Add two synchronizer samples and one clock for asynchronous phase/boundary observation: **96 clocks (9.60 µs)** in the digital schedule.
+The longest instruction with full deselected recovery is 94 clocks: 49 for fetch and CS tail, 2 for decode/execute, 41 for the RAM burst and CS tail, 2 for recovery. Add two synchronizer samples and one clock for asynchronous phase/boundary observation: **97 clocks (9.70 µs)** in the digital schedule. The extra cycle is entirely after RAM CS release; the 40-pulse active RAM frame remains 4.10 µs nominal.
 
-The sweep applies halt at +10 and +90 ns in every CPU cycle of the store instruction (186 requests). It requires the correct next PC and idle bus by the deadline, verifies no extra frames while halt is held, then releases halt and checks resumption. In both simulations, 182 cases stopped after the store and four drained the following load as well. The worst observed request-to-recovered-idle time was **94.9 clocks (9.49 µs)**, including a full recovery clock after the final CS release.
+The sweep applies halt at +10 and +90 ns in every CPU cycle of the store instruction (188 requests). It requires the correct next PC and idle bus by the deadline, verifies no extra frames while halt is held, then releases halt and checks resumption. In both updated RTL and functional gate-level simulations, 184 cases stopped after the store and four drained the following load as well. The worst observed request-to-recovered-idle time was **95.9 clocks (9.59 µs)**, including two recovery clocks after the final CS release. The gate-level sweep produced the same counts and worst observed latency.
+
+Test-first evidence: `20261206T074531Z-test` failed `assembled_ram_round_trip`, `isa_reached_and_checked_bins` and `halt_request_phase_sweep` on the old RTL. The new recovery state made all 26 tests pass. The first two tests explicitly require two recovery clocks and retain the 40-pulse/41-cycle RAM-frame checks.
 
 This is functional simulation evidence, not a physical board delay guarantee or a check of synchronizer metastability. Board bring-up and SPI electrical timing remain separate.

@@ -1,0 +1,22 @@
+{
+  "image": "ghcr.io/librelane/librelane:3.0.14",
+  "image_id": "sha256:f91b21d75f79871f9ccf37451020b5d2f7b3236881a997ff709c561e8280a30f",
+  "hashes": {
+    "/Users/nikhil/Desktop/smolcpu/runs/wokwi/final/nl/tt_um_starhopp3r_smolcpu.nl.v": "37dd5442045e2cec8ed4f5e1d2dfa043079c20579b8bc92f9a81e3954a0a6dac",
+    "/Users/nikhil/Desktop/smolcpu/runs/wokwi/final/sdc/tt_um_starhopp3r_smolcpu.sdc": "f2f0e6c734b72da6273b52fa4dabd36c53b0c6562701fa6b72beda9515771d65",
+    "/Users/nikhil/Desktop/smolcpu/tools/spi_timing.tcl": "2358bfb946f39767d8fae22680fd65908c594a49f3f13af03f9319d93659cefb",
+    "/Users/nikhil/Desktop/smolcpu/tools/spi_timing.py": "5c8d6521de88010c174b9c08ecc0a1a89981ed8f0ea77c9b59c70f6f67f85d67",
+    "/Users/nikhil/Desktop/smolcpu/runs/wokwi/final/spef/min/tt_um_starhopp3r_smolcpu.min.spef": "52b72288a1e0e17fa2f1fdd3699ce6f9dc4182960d9a6de6d718d57fa05e08b7",
+    "/Users/nikhil/Desktop/smolcpu/runs/wokwi/final/spef/nom/tt_um_starhopp3r_smolcpu.nom.spef": "4137cb7ce53b23efbc7d34ee7660cc23d16253f6f7ab68636e53d232bbced2bf",
+    "/Users/nikhil/Desktop/smolcpu/runs/wokwi/final/spef/max/tt_um_starhopp3r_smolcpu.max.spef": "54264385141f11e81d8d4f5b3e2d7bd24d65249e76e1c58a57f9d1db56e029d7",
+    "/Users/nikhil/.tapeloop/toolchain/pdk/librelane-3.0.14/ciel/gf180mcu/versions/54435919abffb937387ec956209f9cf5fd2dfbee/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__tt_025C_3v30.lib": "f9dee07cf158324934b0c59144d970a2e8313f43533ede6283ec3c136f82fe53",
+    "/Users/nikhil/.tapeloop/toolchain/pdk/librelane-3.0.14/ciel/gf180mcu/versions/54435919abffb937387ec956209f9cf5fd2dfbee/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__ss_125C_3v00.lib": "5d2f37ba6f43e33aeba26dc1da55c96394a862eeec4148043f1d48bdf65ccea6",
+    "/Users/nikhil/.tapeloop/toolchain/pdk/librelane-3.0.14/ciel/gf180mcu/versions/54435919abffb937387ec956209f9cf5fd2dfbee/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__ff_n40C_3v60.lib": "a222740b574d0699c8a416400bd9746ecb8556bc87a515ab7fb80f911e2cd74b"
+  },
+  "receive_pins": {
+    "FLASH": "_1638_/D",
+    "RAM": "_1654_/D"
+  },
+  "ram_recovery_cycles": 2,
+  "signoff": false
+}

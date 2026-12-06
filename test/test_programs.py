@@ -73,6 +73,11 @@ async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, 
 
     for step in trace:
         flash = await fetch(step.pc)
+        if index >= 3 and bench.monitor.frames[index - 2].device == 'ram':
+            previous_ram = bench.monitor.frames[index - 2]
+            assert clocks(previous_ram.end_ps, flash.start_ps) == 2, 'RAM recovery must be two clocks'
+            assert previous_ram.pulses == 40
+            assert clocks(previous_ram.start_ps, previous_ram.end_ps) == 41, 'do not extend active RAM frame'
         if previous is None:
             startup = clocks(last_reset_edge, flash.start_ps)
             assert startup == 1, f'first fetch after {startup} clocks, expected 1'
@@ -298,10 +303,10 @@ async def isa_reached_and_checked_bins(dut):
 
 # Current schedule, in CPU clocks: 48 flash pulses + one CS tail, two
 # decode/execute edges to start RAM, 40 RAM pulses + one CS tail, then
-# one deselected recovery cycle. Allow two synchronizer samples plus
+# two deselected recovery cycles. Allow two synchronizer samples plus
 # one cycle for request phase / boundary observation before considering
 # the longest instruction already in flight at that point.
-LONGEST_INSTRUCTION_AND_RECOVERY = 49 + 2 + 41 + 1
+LONGEST_INSTRUCTION_AND_RECOVERY = 49 + 2 + 41 + 2
 HALT_BOUND = 2 + 1 + LONGEST_INSTRUCTION_AND_RECOVERY
 
 
@@ -329,7 +334,7 @@ async def halt_request_phase_sweep(dut):
         await bench.fetch(start, pc)
         frame = await check_ram(start + 1, write=pc == 1)
         flash = bench.monitor.frames[start]
-        assert clocks(flash.start_ps, frame.end_ps) + 1 <= LONGEST_INSTRUCTION_AND_RECOVERY
+        assert clocks(flash.start_ps, frame.end_ps) + 2 <= LONGEST_INSTRUCTION_AND_RECOVERY
         return frame
 
     for cycle in range(LONGEST_INSTRUCTION_AND_RECOVERY):
@@ -356,7 +361,7 @@ async def halt_request_phase_sweep(dut):
             await Timer(HALT_BOUND * CLOCK_PS, unit='ps')
             # Asserted after edge `cycle`: first synchronizer sample on
             # cycle+1, second on cycle+2, usable by the boundary on cycle+3.
-            # Independently predict whether the LD select at cycle 93 is blocked.
+            # Independently predict whether the LD select at cycle 94 is blocked.
             pc = 2 if cycle + 3 <= LONGEST_INSTRUCTION_AND_RECOVERY else 3
             count = base + (3 if pc == 2 else 5)
             assert len(bench.monitor.frames) == count, f'{context}: expected stop at PC {pc}'
@@ -368,7 +373,7 @@ async def halt_request_phase_sweep(dut):
                 assert clocks(bench.monitor.frames[base + 1].start_ps,
                               bench.monitor.frames[base + 3].start_ps) <= LONGEST_INSTRUCTION_AND_RECOVERY
             assert bench.ram.data[0xE1] == 0x96, context
-            latency_ps = last.end_ps + CLOCK_PS - request_ps  # include full deselected recovery
+            latency_ps = last.end_ps + 2 * CLOCK_PS - request_ps  # include full deselected recovery
             assert 0 <= latency_ps <= HALT_BOUND * CLOCK_PS, context
             worst_ps = max(worst_ps, latency_ps)
             outcomes[pc] += 1
