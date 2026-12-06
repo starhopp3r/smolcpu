@@ -1,5 +1,10 @@
 # smolcpu
 
+[![GDS build status](https://github.com/starhopp3r/smolcpu/actions/workflows/gds.yaml/badge.svg?branch=main)](https://github.com/starhopp3r/smolcpu/actions/workflows/gds.yaml)
+[![Documentation build status](https://github.com/starhopp3r/smolcpu/actions/workflows/docs.yaml/badge.svg?branch=main)](https://github.com/starhopp3r/smolcpu/actions/workflows/docs.yaml)
+[![Test status](https://github.com/starhopp3r/smolcpu/actions/workflows/test.yaml/badge.svg?branch=main)](https://github.com/starhopp3r/smolcpu/actions/workflows/test.yaml)
+[![FPGA build status](https://github.com/starhopp3r/smolcpu/actions/workflows/fpga.yaml/badge.svg?branch=main)](https://github.com/starhopp3r/smolcpu/actions/workflows/fpga.yaml)
+
 smolcpu is an 8-bit teaching processor written in Verilog for [Tiny Tapeout](https://tinytapeout.com/). A program can read the demo board’s switches, do arithmetic, and put a byte on the output pins. The processor fits in one GF180 tile and is designed for a 10 MHz board clock.
 
 ## A three-instruction program
