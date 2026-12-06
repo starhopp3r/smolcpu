@@ -16,12 +16,13 @@ module tt_um_starhopp3r_smolcpu (
     input  wire       rst_n     // reset_n - low to reset
 );
 
-  localparam [2:0] BOUNDARY = 3'd0, FETCH = 3'd1, RELEASE = 3'd2,
+  localparam [2:0] BOUNDARY = 3'd0, TRANSFER = 3'd1, RELEASE = 3'd2,
                    DECODE = 3'd3, EXECUTE = 3'd4, HALTED = 3'd5;
   localparam [3:0] OP_STOP = 4'd0, OP_LDI = 4'd1, OP_OUT = 4'd2,
                    OP_ADD = 4'd3, OP_SUB = 4'd4, OP_CMP = 4'd5,
                    OP_ADDI = 4'd6, OP_CMPI = 4'd7, OP_JMP = 4'd8,
-                   OP_JZ = 4'd9, OP_JNZ = 4'd10, OP_JC = 4'd11, OP_JNC = 4'd12;
+                   OP_JZ = 4'd9, OP_JNZ = 4'd10, OP_JC = 4'd11, OP_JNC = 4'd12,
+                   OP_LD = 4'd13, OP_ST = 4'd14;
 
   reg [2:0] state;
   reg [3:0] operation;
@@ -31,10 +32,16 @@ module tt_um_starhopp3r_smolcpu (
   reg [7:0] out_port;
   reg [1:0] ui_meta, ui_sync;  // Only the two control bits are used by this slice.
 
-  reg flash_cs_n;
+  reg flash_cs_n, ram_cs_n;
   reg spi_burst;
   reg [5:0] bit_count;
   reg [15:0] instruction;
+  reg [7:0] ram_rx;
+  // Snapshot just the byte operands at RAM launch. This keeps the
+  // instruction and register-select muxes off the MOSI output path.
+  reg [7:0] data_address, store_byte;
+  wire ram_indirect = (instruction[15:13] == 3'b011);
+  wire [1:0] ram_dest = ram_indirect ? instruction[5:4] : instruction[9:8];
 
   wire immediate = (operation == OP_ADDI) || (operation == OP_CMPI);
   wire subtract = (operation == OP_SUB) || (operation == OP_CMP) || (operation == OP_CMPI);
@@ -61,19 +68,30 @@ module tt_um_starhopp3r_smolcpu (
   wire sck = ~sck_n;
   wire [12:0] flash_byte_address = {word_pc, 1'b0};
   wire [3:0] address_bit = ~bit_count[3:0];
-  // MSB first: 03, eleven zero address bits, then the 13-bit byte address.
-  wire mosi = spi_burst && ((bit_count == 6'd6) || (bit_count == 6'd7) ||
-      ((bit_count >= 6'd19) && (bit_count < 6'd32) && flash_byte_address[address_bit]));
+  wire ram_write = !ram_cs_n && (operation == OP_ST);
+  // Index the command (03 read, 02 write), zero-extended address, and
+  // any store payload directly; no wide transmit shift register.
+  wire mosi = spi_burst && ((bit_count == 6'd6) ||
+      ((bit_count == 6'd7) && !ram_write) ||
+      (!flash_cs_n && (bit_count >= 6'd19) && (bit_count < 6'd32) &&
+       flash_byte_address[address_bit]) ||
+      (!ram_cs_n && (bit_count >= 6'd24) && (bit_count < 6'd32) &&
+       data_address[address_bit[2:0]]) ||
+      (ram_write && bit_count[5] && store_byte[address_bit[2:0]]));
 
   assign uio_oe  = 8'hFB;
-  assign uio_out = {4'hF, sck, 1'b0, mosi, flash_cs_n};
+  assign uio_out = {1'b1, ram_cs_n, 2'b11, sck, 1'b0, mosi, flash_cs_n};
   assign uo_out  = ui_sync[1] ? word_pc[7:0] : out_port;
 
-  // Sample at the nominal SCK rising edge (falling clk). No reset is
-  // needed for this buffer: all 16 bits arrive before any decode.
+  // Sample at the nominal SCK rising edge (falling clk). A complete
+  // transfer overwrites its receive buffer before decode or writeback.
   always @(negedge clk) begin
-    if (spi_burst && bit_count[5])
-      instruction <= {instruction[14:0], uio_in[2]};
+    if (spi_burst && bit_count[5]) begin
+      if (!flash_cs_n)
+        instruction <= {instruction[14:0], uio_in[2]};
+      else if (!ram_cs_n && !ram_write)
+        ram_rx <= {ram_rx[6:0], uio_in[2]};
+    end
   end
 
   integer r;
@@ -90,6 +108,7 @@ module tt_um_starhopp3r_smolcpu (
       ui_meta    <= 2'b00;
       ui_sync    <= 2'b00;
       flash_cs_n <= 1'b1;
+      ram_cs_n   <= 1'b1;
       spi_burst  <= 1'b0;
       bit_count  <= 6'd0;
     end else begin
@@ -100,15 +119,21 @@ module tt_um_starhopp3r_smolcpu (
           flash_cs_n <= 1'b0;
           spi_burst  <= 1'b1;
           bit_count  <= 6'd0;
-          state      <= FETCH;
+          state      <= TRANSFER;
         end
-        FETCH: if (bit_count == 6'd47) begin
+        TRANSFER: if (bit_count == (ram_cs_n ? 6'd47 : 6'd39)) begin
           spi_burst <= 1'b0;  // Last SCK fall; keep CS low another cycle.
           state <= RELEASE;
         end else begin
           bit_count <= bit_count + 6'd1;
         end
-        RELEASE: begin
+        RELEASE: if (!ram_cs_n) begin
+          ram_cs_n <= 1'b1;
+          if (operation == OP_LD)
+            gpr[ram_dest] <= ram_rx;
+          word_pc <= word_pc + 12'd1;
+          state <= BOUNDARY;
+        end else begin
           flash_cs_n <= 1'b1;
           state <= DECODE;
         end
@@ -120,6 +145,10 @@ module tt_um_starhopp3r_smolcpu (
             8'h1?: operation <= OP_LDI;
             8'h2?: operation <= OP_ADDI;
             8'h3?: operation <= OP_CMPI;
+            8'h4?: operation <= OP_LD;
+            8'h5?: operation <= OP_ST;
+            8'h60: operation <= OP_LD;
+            8'h61: operation <= OP_ST;
             8'h63: operation <= OP_OUT;
             8'h8?: operation <= OP_JMP;
             8'h9?: operation <= OP_JZ;
@@ -144,6 +173,14 @@ module tt_um_starhopp3r_smolcpu (
           endcase
           if (operation == OP_STOP) begin
             state <= HALTED;
+          end else if ((operation == OP_LD) || (operation == OP_ST)) begin
+            // Capture old Rs even for LD Rd,[Rd]; write back only at release.
+            data_address <= ram_indirect ? gpr[instruction[1:0]] : instruction[7:0];
+            store_byte <= gpr[ram_dest];
+            ram_cs_n   <= 1'b0;
+            spi_burst  <= 1'b1;
+            bit_count  <= 6'd0;
+            state      <= TRANSFER;
           end else begin
             word_pc <= take_branch ? instruction[11:0] : word_pc + 12'd1;
             state <= BOUNDARY;
