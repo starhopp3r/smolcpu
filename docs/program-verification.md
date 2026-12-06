@@ -12,7 +12,11 @@ python3 tools/assemble.py test/programs/counter.asm -o counter.bin
 
 [`test_programs.py`](../test/test_programs.py) uses hand-derived expected fetch PCs, OUT values and RAM transactions, not an oracle decoded from the assembler output. The directed test checks all **27 bins** (each instruction/address mode, split into taken and fallthrough for JZ/JNZ/JC/JNC). It uses distinct successor PCs for both branch outcomes, shows all four registers, and checks flag preservation, including both LD/ST modes with C and Z set and cleared. Bins are counted after the successor and held OUT are checked; HLT instead requires a quiet bus and held PC.
 
-## Pin-trace clock counts
+## Paired-fetch candidate
+
+The current trial's full-suite evidence, fixed-work clocks, and distinction between fresh, pairing and continued instructions are in [paired fetch](paired-fetch.md). The following table describes the **pre-pair** schedules; the 94-clock worst case and 97-clock functional halt bound still apply.
+
+## Historical single-word pin-trace clock counts
 
 Both RTL and functional gate-level tests use a 100 ns CPU clock. For the #13 recovery change, RTL run `20261206T075607Z-test` and gate-level run `20261206T075854Z-gl-test` each passed 26/26, with harden `20261206T075640Z-harden`. Those baseline runs measured a one-clock startup; the unconditional reset-recovery trial (`112030Z-test`, `112253Z-gl-test`, 27/27 each) changes only the startup row below. Count from the falling edge of flash CS to the falling edge of the next flash CS in uninterrupted runs, except where noted:
 

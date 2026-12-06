@@ -19,7 +19,7 @@ _Unit_: instruction words, 0–4095 (12 bits)
 
 **Instruction boundary**: The point after all side effects of one instruction (including any RAM transaction) and before the next fetch.
 
-**Baseline fetch**: One flash transaction per **instruction word**, followed by decode and execute. Optional *continuous fetch* would keep flash selected across sequential words; it is not baseline behavior.
+**Baseline fetch**: One flash transaction per **instruction word**, followed by decode and execute. In the **paired fetch** candidate, a header-bearing `MOV` may keep flash selected for exactly one adjacent **continuation word**. Only the first word has a transmitted command/address. See the [schedule](docs/paired-fetch.md).
 
 ### Ports and stops
 

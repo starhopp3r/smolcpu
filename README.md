@@ -33,7 +33,7 @@ The six bytes in `example.bin` are `11 2A 63 10 64 00`. The assembler creates a 
 
 ## Verification and hardware
 
-Release baseline `aa4155e` passed 26 RTL and gate-level tests; see its [program verification](docs/program-verification.md) and [routed timing](docs/spi-timing/results.md). The [unconditional reset-recovery trial](docs/reset-trial.md) has separate 27-test and nine-view route evidence. Those checks are not measurements on the workshop board: fitted memory parts, power-up behavior, and external SPI timing still need [physical qualification (#16)](https://github.com/starhopp3r/smolcpu/issues/16). Before connecting or driving hardware, read the [datasheet and board procedure](docs/info.md).
+Release baseline `aa4155e` passed 26 RTL and gate-level tests; see its [program verification](docs/program-verification.md) and [routed timing](docs/spi-timing/results.md). The [unconditional reset-recovery trial](docs/reset-trial.md) has separate 27-test evidence. The [bounded MOV-pair candidate](docs/paired-fetch.md) saves one SPI header on eligible register moves; its own program measurements and nine-view route are separate from both earlier routes. Those checks are not measurements on the workshop board: fitted memory parts, power-up behavior, and external SPI timing still need [physical qualification (#16)](https://github.com/starhopp3r/smolcpu/issues/16). Before connecting or driving hardware, read the [datasheet and board procedure](docs/info.md).
 
 ## Explore the project
 

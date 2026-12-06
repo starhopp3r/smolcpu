@@ -4,7 +4,7 @@ import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import Event, FallingEdge, RisingEdge, Timer
 
-from spi_bus import Flash, RamA, SpiMonitor
+from spi_bus import CpuSpiMonitor, Flash, RamA, SpiMonitor
 from spi_pins import SpiPins
 
 
@@ -91,7 +91,7 @@ async def check_flash_trace(dut, words, trace):
     image = bytearray(bytes.fromhex('64 00') * (max(words) + 1))
     for pc, word in words.items():
         image[2 * pc:2 * pc + 2] = word.to_bytes(2, 'big')
-    monitor = SpiMonitor()
+    monitor = CpuSpiMonitor()
     stop = Event()
 
     async def tick():
@@ -117,10 +117,7 @@ async def check_flash_trace(dut, words, trace):
                 break
         assert len(monitor.frames) == index + 1, f'fetch missing at word {pc:03X}'
         frame = monitor.frames[index]
-        header = b'\x03' + (2 * pc).to_bytes(3, 'big')
-        assert frame.header == header, f'expected word {pc:03X}, got header {frame.header.hex()}'
-        assert (frame.device, frame.pulses, len(frame.falls_ps), frame.aborted) == (
-            'flash', 48, 48, False)
+        check_fetch_word(frame, pc)
         assert int(dut.uo_out.value) == out, f'word {pc:03X}: expected OUT={out:02X}'
 
     for _ in range(60):
@@ -369,6 +366,15 @@ async def ram_loads_and_stores_preserve_flags(dut):
     )
 
 
+def check_fetch_word(frame, pc):
+    assert frame.device == 'flash' and not frame.aborted and frame.byte_address == 2 * pc
+    if frame.continuation_address is None:
+        assert frame.header == b'\x03' + (2 * pc).to_bytes(3, 'big')
+        assert frame.pulses == len(frame.falls_ps) == 48
+    else:
+        assert not frame.header and frame.pulses == len(frame.falls_ps) == 16
+
+
 class StopBench:
     """Drive the top-level pins and wait on independently decoded SPI traffic."""
 
@@ -377,7 +383,7 @@ class StopBench:
         image = words if isinstance(words, bytes) else b''.join(word.to_bytes(2, 'big') for word in words)
         self.flash = Flash(image)
         self.ram = RamA(initial_ram)
-        self.monitor = SpiMonitor()
+        self.monitor = CpuSpiMonitor()
         self.stop = Event()
 
     async def tick(self):
@@ -428,8 +434,7 @@ class StopBench:
 
     async def fetch(self, index, pc):
         frame = await self.frame(index)
-        assert frame.device == 'flash' and not frame.aborted
-        assert frame.header == b'\x03' + (2 * pc).to_bytes(3, 'big'), f'expected word PC {pc:03X}'
+        check_fetch_word(frame, pc)
 
     async def ram_pulse(self, pulse):
         for _ in range(60):
@@ -439,6 +444,86 @@ class StopBench:
             if frame and frame.device == 'ram' and frame.pulses == pulse:
                 return frame
         raise AssertionError(f'RAM pulse {pulse} not seen')
+
+
+@cocotb.test(timeout_time=50, timeout_unit='us')
+async def mov_continues_one_adjacent_flash_word(dut):
+    bench = StopBench(dut, (0x10A5, 0x0510, 0x6310, 0x6400))
+    await bench.start()
+    await bench.fetch(0, 0)
+    await bench.fetch(1, 1)
+    assert not int(dut.uio_out.value) & 1, 'MOV must keep CS low for its adjacent word'
+    await bench.fetch(2, 2)
+    await bench.fetch(3, 3)
+    await bench.stay_idle(4, 0xA5)
+    raw = bench.monitor.physical.frames
+    assert [f.pulses for f in raw] == [48, 64, 48]
+    assert raw[1].header == bytes.fromhex('03 00 00 02')
+    assert len(raw[1].falls_ps) == 64 and raw[1].hold_ps == 100_000
+    assert raw[1].miso_bits[32:] == [int(b) for b in f'{0x05106310:032b}']
+    await bench.close()
+
+
+@cocotb.test(timeout_time=200, timeout_unit='us')
+async def paired_fetch_halt_resume_and_reset(dut):
+    # MOV R1,R0; ST R1,[E1]. Assert halt on both sides of the fast boundary:
+    # one case suppresses the continuation, the other must drain the store.
+    bench = StopBench(dut, (0x10A5, 0x0510, 0x51E1, 0x6310, 0x6400))
+    await bench.start()
+    # At rise 47 the raw level changes in time for only the first sampling
+    # stage before the decision; using raw HALT or ui_meta would stop too soon.
+    for pulse, stop_pc in ((44, 2), (47, 3), (49, 3)):
+        base = len(bench.monitor.frames)
+        bench.ram.data[0xE1] = 0x5A
+        dut.ui_in.value = 0x80
+        await bench.fetch(base, 0)
+        for _ in range(60):
+            await FallingEdge(dut.clk)
+            await Timer(10, unit='ns')
+            f = bench.monitor.active
+            if f and f.pulses == pulse:
+                break
+        else:
+            raise AssertionError('MOV boundary not reached')
+        dut.ui_in.value = 0xC0
+        for _ in range(97):
+            await bench.tick()
+        n = base + (2 if stop_pc == 2 else 4)
+        await bench.stay_idle(n, stop_pc, cycles=4)
+        assert bench.ram.data[0xE1] == (0x5A if stop_pc == 2 else 0xA5)
+        assert len(f.falls_ps) == f.pulses == (48 if stop_pc == 2 else 64)
+        dut.ui_in.value = 0
+        if stop_pc == 2:
+            await bench.fetch(base + 2, 2)
+        store = await bench.frame(base + 3)
+        assert store.mosi_bytes == bytes.fromhex('02 00 00 E1 A5')
+        await bench.fetch(base + 4, 3)
+        await bench.fetch(base + 5, 4)
+        await bench.stay_idle(base + 6, 0xA5)
+        await bench.reset()
+    base = len(bench.monitor.frames)
+    await bench.fetch(base, 0)
+    await bench.fetch(base + 1, 1)  # continuation is in progress
+    dut.rst_n.value = 0
+    await bench.tick()
+    bench.idle(0)
+    assert bench.monitor.frames[-1].aborted and bench.monitor.frames[-1].byte_address == 4
+    dut.rst_n.value = 1
+    await bench.tick()
+    bench.idle(0)
+    await bench.fetch(base + 3, 0)
+    await bench.close()
+
+
+@cocotb.test(timeout_time=80, timeout_unit='us')
+async def upper_address_bits_and_mov_at_wrap_refetch(dut):
+    # Walk the upper address lines one at a time. Return to zero with a
+    # changed flag so that running the wrap successor is externally visible.
+    words = {0: 0x9004, 1: 0x8200, 4: 0x6310, 5: 0x6400,
+             0x200: 0x8400, 0x400: 0x8800, 0x800: 0x10A5,
+             0x801: 0x30A5, 0x802: 0x8FFF, 0xFFF: 0x0510}
+    pcs = (0, 1, 0x200, 0x400, 0x800, 0x801, 0x802, 0xFFF, 0, 4, 5)
+    await check_flash_trace(dut, words, [(pc, 0xA5 if pc == 5 else 0) for pc in pcs])
 
 
 @cocotb.test(timeout_time=150, timeout_unit='us')

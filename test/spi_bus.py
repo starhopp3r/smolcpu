@@ -70,7 +70,7 @@ class Flash(_Memory):
     def _read(self, opcode, addr):
         if opcode == 3 and addr < 0x2000 and not addr % 2:
             # Unprogrammed bytes read erased; do not alias an out-of-image address.
-            return self.image[addr:addr + 2].ljust(2, b'\xff')
+            return self.image[addr:addr + 4].ljust(4, b'\xff')
         return None
 
 
@@ -113,6 +113,13 @@ class Frame:
     miso_bits: list[int | None] = field(default_factory=list)
     end_ps: int | None = None
     aborted: bool = False
+    continuation_address: int | None = None  # No header was transmitted for this word.
+
+    @property
+    def byte_address(self):
+        if self.continuation_address is not None:
+            return self.continuation_address
+        return int.from_bytes(self.header[1:], 'big')
 
     @property
     def pulses(self):
@@ -120,7 +127,7 @@ class Frame:
 
     @property
     def header(self):
-        return self.mosi_bytes[:4]
+        return self.mosi_bytes[:4] if self.continuation_address is None else b''
 
     @property
     def mosi_bytes(self):
@@ -157,7 +164,8 @@ class SpiMonitor:
 
     RAM_MAX_LOW_PS = 8_000_000
 
-    def __init__(self):
+    def __init__(self, *, allow_pair=False):
+        self.allow_pair = allow_pair
         self.frames = []
         self.active = None
         self.last_end_ps = None
@@ -221,7 +229,11 @@ class SpiMonitor:
         else:
             self._phase(now_ps - frame.start_ps, 'CS setup')
         n = frame.pulses + 1
-        require(n <= (48 if frame.device == 'flash' else 40), 'extra SCK rising edge')
+        limit = (64 if self.allow_pair else 48) if frame.device == 'flash' else 40
+        require(n <= limit, 'extra SCK rising edge')
+        if n == 49:
+            require(frame.miso_bits[32:40] == [0, 0, 0, 0, 0, 1, 0, 1]
+                    and frame.byte_address < 0x1FFE, 'continuation after non-MOV or wrap')
         if n <= 32 or frame.header[0] == 2:
             if self.mosi_change_ps is not None:
                 require(now_ps - self.mosi_change_ps >= 2000, 'MOSI setup below 2 ns')
@@ -240,8 +252,10 @@ class SpiMonitor:
     def _end(self, frame, now_ps):
         frame.end_ps = now_ps
         if not frame.aborted:
-            expected = 48 if frame.device == 'flash' else 40
-            require(frame.pulses == len(frame.falls_ps) == expected, 'incomplete SPI frame')
+            expected = ((48, 64) if self.allow_pair else (48,)) if frame.device == 'flash' else (40,)
+            require(frame.pulses == len(frame.falls_ps) and frame.pulses in expected, 'incomplete SPI frame')
+            if self.allow_pair and frame.device == 'flash':
+                require(frame.hold_ps >= 100_000, 'flash CS tail below 100 ns')
             if frame.device == 'ram':
                 require(frame.hold_ps >= 100_000, 'RAM CS hold below 100 ns')
                 if frame.header[0] == 3:
@@ -249,3 +263,40 @@ class SpiMonitor:
         self.frames.append(frame)
         self.active = None
         self.last_end_ps = now_ps
+
+
+class CpuSpiMonitor:
+    """Physical transactions in physical.frames; individual word/RAM events in frames.
+
+    A continuation has 16 wire bits and NO header or CS recovery. Its address
+    follows from the one observed physical header, never the expected PC.
+    """
+    def __init__(self):
+        self.physical = SpiMonitor(allow_pair=True)
+        self.frames = []
+
+    @property
+    def active(self):
+        return self.physical.active
+
+    @property
+    def watchdog_due_ps(self):
+        return self.physical.watchdog_due_ps
+
+    def observe(self, now_ps, out, oe, reset_sampled=False, miso=None):
+        f = self.active
+        before = 0 if f is None else f.pulses
+        self.physical.observe(now_ps, out, oe, reset_sampled, miso)
+        if f is None:
+            return
+        if before == 48 and f.pulses == 49:
+            self.frames.append(Frame('flash', f.start_ps, f.recovery_ps,
+                                     f.rises_ps[:48], f.falls_ps[:48], f.bits[:48],
+                                     f.miso_bits[:48], f.falls_ps[47]))
+        if self.active is None:
+            if f.device == 'flash' and f.pulses > 48:
+                self.frames.append(Frame('flash', f.falls_ps[47], None,
+                                         f.rises_ps[48:], f.falls_ps[48:], f.bits[48:],
+                                         f.miso_bits[48:], f.end_ps, f.aborted, f.byte_address + 2))
+            else:
+                self.frames.append(f)

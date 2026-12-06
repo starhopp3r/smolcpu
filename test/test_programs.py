@@ -61,11 +61,19 @@ async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, 
         index += 1
         return frame
 
-    def retire(step, start, end):
+    def retire(step, flash, end, successor=None):
         bins[step.op] += 1
-        elapsed = clocks(start, end)
-        expected = (49 if step.op == 'HLT' else
+        elapsed = clocks(flash.start_ps, end)
+        continuation = flash.continuation_address is not None
+        # Uninterrupted trace: only a header-bearing MOV, away from wrap,
+        # retires on the trailing fall; the adjacent word must share that CS.
+        pair = not continuation and step.op == 'MOV' and step.pc != 0xFFF
+        if successor is not None:
+            assert (successor.continuation_address is not None) == pair, 'wrong fresh/continued fetch'
+        expected = (49 if step.op == 'HLT' else 48 if pair else
                     LONGEST_INSTRUCTION_AND_RECOVERY if step.ram is not None else 52)
+        if continuation:
+            expected -= 32
         assert elapsed == expected, f'{step.op} at word {step.pc:03X}: {elapsed} clocks, expected {expected}'
         durations[step.op].add(elapsed)
         if step.op == 'OUT':
@@ -82,7 +90,7 @@ async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, 
             startup = clocks(last_reset_edge, flash.start_ps)
             assert startup == 2, f'first fetch after {startup} clocks, expected 2'
         else:
-            retire(*previous, flash.start_ps)
+            retire(*previous, flash.start_ps, flash)
         if step.ram is not None:
             frame = await bench.frame(index)
             mosi, miso = step.ram
@@ -92,7 +100,7 @@ async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, 
                 assert frame.miso_bits[32:] == wire_bits(miso), f'word {step.pc:03X}: wrong RAM read byte'
             assert int(dut.uo_out.value) == held, 'RAM access changed OUT'
             index += 1
-        held, previous = step.out, (step, flash.start_ps)
+        held, previous = step.out, (step, flash)
 
     if tail_pc is None:
         assert step.op == 'HLT'
@@ -105,7 +113,9 @@ async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, 
         await bench.stay_idle(index, step.pc & 0xFF, cycles=3)
     else:
         tail = await fetch(tail_pc)
-        retire(*previous, tail.start_ps)
+        retire(*previous, tail.start_ps, tail)
+        dut._log.info('First flash select to checked successor at PC %03X: %d CPU clocks',
+                      tail_pc, clocks(bench.monitor.frames[0].start_ps, tail.start_ps))
     if tail_pc is None:
         dut._log.info('First flash select to HLT sustained idle: %d CPU clocks',
                       clocks(bench.monitor.frames[0].start_ps, flash.end_ps))
@@ -130,6 +140,22 @@ async def assembled_ram_round_trip(dut):
         Step(3, 'LD ind', ram=(bytes.fromhex('03 00 00 E1'), b'\x96')),
         Step(4, 'OUT', 0x96), Step(5, 'HLT', 0x96),
     ], initial=bytes(initial), final=bytes(final))
+    assert outputs == [0x96]
+
+
+@cocotb.test(timeout_time=100, timeout_unit='us')
+async def paired_ram_and_halt_cycle_counts(dut):
+    # Each MOV opens a pair. Independently time ST, LD and HLT from fall 48,
+    # including the actual RAM frames/recovery or the start of sustained idle.
+    words = (0x1096, 0x0510, 0x51E1, 0x0520, 0x43E1, 0x6330, 0x0531, 0x6400)
+    final = bytearray(256)
+    final[0xE1] = 0x96
+    _, outputs = await run_trace(dut, words, [
+        Step(0, 'LDI'), Step(1, 'MOV'),
+        Step(2, 'ST abs', ram=(bytes.fromhex('02 00 00 E1 96'), b'')),
+        Step(3, 'MOV'), Step(4, 'LD abs', ram=(bytes.fromhex('03 00 00 E1'), b'\x96')),
+        Step(5, 'OUT', 0x96), Step(6, 'MOV', 0x96), Step(7, 'HLT', 0x96),
+    ], final=bytes(final))
     assert outputs == [0x96]
 
 

@@ -1,6 +1,6 @@
 # SPI board-mode timing plan (100 ns)
 
-This is a constraint derivation, not the implementation SDC or a board timing pass. The isolated post-route analysis and its limits are recorded in [spi-timing/results.md](spi-timing/results.md). The 100 ns #7 harden used generic 20 ns input and output delays against `clk`. The fixed board rate is 10 MHz. Device bounds below are from [research F9.1 and F12.1](research.md#f9-1) and its final min-delay clarification. The fitted hardware and interconnect bounds remain open in [#16](https://github.com/starhopp3r/smolcpu/issues/16).
+This is a constraint derivation, not the implementation SDC or a board timing pass. For the bounded MOV-pair candidate, also check 64 uninterrupted SCK pulses under one flash select, including the word boundary with no extra header, and both reset-abort recovery gaps; see [candidate budgets](paired-fetch.md). The isolated post-route analysis and its limits are recorded in [spi-timing/results.md](spi-timing/results.md). The 100 ns #7 harden used generic 20 ns input and output delays against `clk`. The fixed board rate is 10 MHz. Device bounds below are from [research F9.1 and F12.1](research.md#f9-1) and its final min-delay clarification. The fitted hardware and interconnect bounds remain open in [#16](https://github.com/starhopp3r/smolcpu/issues/16).
 
 ## Related clocks and I/O delays
 
