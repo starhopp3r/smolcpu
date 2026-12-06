@@ -46,4 +46,17 @@ module tb ();
       .rst_n  (rst_n)     // not reset
   );
 
+  // Scripted pin source for SPI bench self-tests, separate from the CPU DUT.
+  spi_pin_fixture spi_fixture ();
+endmodule
+
+module spi_pin_fixture ();
+  reg clk;
+  reg rst_n;
+  reg [7:0] uio_out;
+  reg [7:0] uio_oe;
+  reg [7:0] uio_in;
+
+  // Keep the Python-driven registers visible to the simulator interface.
+  initial $dumpvars(0, clk, rst_n, uio_out, uio_oe, uio_in);
 endmodule

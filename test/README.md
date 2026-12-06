@@ -32,6 +32,12 @@ make -B FST=
 
 This will generate `tb.vcd` instead of `tb.fst`.
 
+## Shared SPI bench (#6)
+
+- [`spi_bus.py`](spi_bus.py): `Flash(image)` and `RamA(initial)` decode the select, SCK and MOSI pins; neither knows the expected word PC or uses the monitor's decoded frames. `SpiMonitor.frames` records the observed MOSI/MISO bits, edge times, CS timing and reset-abort status. Compare these with the expected instruction or RAM access in the CPU test.
+- [`spi_pins.py`](spi_pins.py): initialize `uio_in` to zero, hold the CPU in reset until its idle outputs settle, then start `SpiPins(dut, flash, ram, monitor).run(stop)` as a cocotb task with a `cocotb.triggers.Event`. Set `stop` and await the task after the final idle check. Use the same wrapper handles for RTL and functional gate level. During the run, only the service drives `uio_in`.
+- [`test_spi_bus.py`](test_spi_bus.py): self-tests use scripted frames and a separate simulated pin fixture, so passing does **not** verify the CPU. The responder defaults to late MISO data (flash 6 ns, RAM 5.5 ns); tests also use an early 1.5 ns transition. The split TT input path reads zero when neither memory drives. The model releases MISO at deselect and discards aborted stores deterministically; it does not predict physical output disable timing or interrupted-store behavior. The 8 µs watchdog applies only to standard-grade RAM A, and the model starts with the memories already initialized.
+
 ## How to view the waveform file
 
 Using GTKWave
