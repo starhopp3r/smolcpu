@@ -316,3 +316,224 @@ async def ram_loads_and_stores_preserve_flags(dut):
          11: (bytes.fromhex('02 00 00 00 96'), None)},
         {}, b'\x96', {}, delay_ps=5500,
     )
+
+
+class StopBench:
+    """Drive the top-level pins and wait on independently decoded SPI traffic."""
+
+    def __init__(self, dut, words, initial_ram=b''):
+        self.dut = dut
+        self.flash = Flash(b''.join(word.to_bytes(2, 'big') for word in words))
+        self.ram = RamA(initial_ram)
+        self.monitor = SpiMonitor()
+        self.stop = Event()
+
+    async def tick(self):
+        await RisingEdge(self.dut.clk)
+        await Timer(10, unit='ns')
+
+    async def start(self):
+        self.dut.ena.value = 1
+        self.dut.ui_in.value = 0
+        self.dut.uio_in.value = 0
+        self.dut.rst_n.value = 0
+        cocotb.start_soon(Clock(self.dut.clk, 100, unit='ns').start(start_high=False))
+        await self.reset()
+        self.service = cocotb.start_soon(
+            SpiPins(self.dut, self.flash, self.ram, self.monitor).run(self.stop))
+
+    async def reset(self):
+        self.dut.rst_n.value = 0
+        for _ in range(2):
+            await self.tick()
+            self.idle(0)
+            await FallingEdge(self.dut.clk)
+            await Timer(10, unit='ns')
+        self.dut.rst_n.value = 1
+
+    async def close(self):
+        self.stop.set()
+        await self.service
+
+    def idle(self, out):
+        assert int(self.dut.uio_oe.value) == 0xFB
+        assert int(self.dut.uio_out.value) == 0xF1, 'SPI must be idle'
+        assert int(self.dut.uo_out.value) == out, f'expected display {out:02X}'
+        assert self.monitor.active is None
+
+    async def stay_idle(self, count, out, cycles=60):
+        for _ in range(cycles):
+            await self.tick()
+            self.idle(out)
+            assert len(self.monitor.frames) == count, 'unexpected additional SPI frame'
+
+    async def frame(self, index):
+        for _ in range(60):  # at most one full frame with CPU sequencing
+            if len(self.monitor.frames) > index:
+                return self.monitor.frames[index]
+            await self.tick()
+        raise AssertionError(f'frame {index} did not complete')
+
+    async def fetch(self, index, pc):
+        frame = await self.frame(index)
+        assert frame.device == 'flash' and not frame.aborted
+        assert frame.header == b'\x03' + (2 * pc).to_bytes(3, 'big'), f'expected word PC {pc:03X}'
+
+    async def ram_pulse(self, pulse):
+        for _ in range(60):
+            await FallingEdge(self.dut.clk)  # nominal SCK rising edge during a burst
+            await Timer(10, unit='ns')
+            frame = self.monitor.active
+            if frame and frame.device == 'ram' and frame.pulses == pulse:
+                return frame
+        raise AssertionError(f'RAM pulse {pulse} not seen')
+
+
+@cocotb.test()
+async def boundary_halt_drains_store_and_resumes_next_word(dut):
+    # LDI R1,96; OUT R1; ST R1,[E1]; HLT.
+    bench = StopBench(dut, (0x1196, 0x6310, 0x51E1, 0x6400))
+    await bench.start()
+    for base, pulse in enumerate((1, 16, 40)):  # command, address, final data bit
+        start = base * 5
+        for pc in range(3):
+            await bench.fetch(start + pc, pc)
+        await bench.ram_pulse(pulse)
+        dut.ui_in.value = 0x40
+        store = await bench.frame(start + 3)
+        assert store.device == 'ram' and not store.aborted
+        assert store.pulses == len(store.falls_ps) == 40
+        assert store.mosi_bytes == bytes.fromhex('02 00 00 E1 96')
+        assert bench.ram.data[0xE1] == 0x96
+        await bench.stay_idle(start + 4, 0x96)
+
+        dut.ui_in.value = 0xC0
+        await bench.tick()
+        bench.idle(0x96)
+        await bench.stay_idle(start + 4, 3, cycles=3)
+        dut.ui_in.value = 0x40
+        await bench.tick()
+        bench.idle(3)
+        await bench.stay_idle(start + 4, 0x96, cycles=3)
+
+        dut.ui_in.value = 0
+        await bench.fetch(start + 4, 3)
+        await bench.stay_idle(start + 5, 0x96)
+        if pulse != 40:
+            await bench.reset()
+    await bench.close()
+
+
+@cocotb.test()
+async def instruction_halt_ignores_release_and_reset_restarts_even_with_ena_low(dut):
+    halt_words = (0x6400, 0x7000, 0x0800, 0x6500)  # HLT, reserved primary, undefined subops
+    show = (0x6300, 0x6310, 0x6320, 0x6330)  # OUT R0 through OUT R3
+    seed = (0x1012, 0x1134, 0x1256, 0x1378)
+    halt_pc = len(show + seed + show)
+
+    def program(stop_word):
+        return show + seed + show + (stop_word, 0x6300)
+
+    bench = StopBench(dut, program(halt_words[0]))
+    await bench.start()
+    dut.ena.value = 0  # template selection is not a clock enable inside the CPU
+    start = 0
+    for case, stop_word in enumerate(halt_words):
+        if case:
+            bench.flash.image = b''.join(word.to_bytes(2, 'big') for word in program(stop_word))
+        for pc in range(halt_pc + 1):
+            await bench.fetch(start + pc, pc)
+            if 1 <= pc <= 4:
+                assert int(dut.uo_out.value) == 0, f'R{pc - 1} survived sampled reset'
+            if 9 <= pc <= 12:
+                assert int(dut.uo_out.value) == (seed[pc - 9] & 0xFF), 'register not seeded'
+        start += halt_pc + 1
+        await bench.stay_idle(start, 0x78)
+
+        dut.ui_in.value = 0xC0
+        await bench.tick()
+        await bench.stay_idle(start, halt_pc, cycles=3)
+        dut.ui_in.value = 0x80  # release boundary HALT without leaving debug view
+        await bench.stay_idle(start, halt_pc)
+        dut.ui_in.value = 0x40  # request HALT again before the reset
+        await bench.tick()
+        await bench.stay_idle(start, 0x78, cycles=3)
+
+        dut.rst_n.value = 0
+        await Timer(5, unit='ns')
+        bench.idle(0x78)  # assertion alone must not affect OUT or the bus
+        await bench.reset()  # sampled reset overrides the held HALT input
+        dut.ui_in.value = 0
+    await bench.fetch(start, 0)  # also verify restart after the final undefined opcode
+    await bench.close()
+
+
+@cocotb.test()
+async def unused_out_operand_bits_do_not_decode_as_undefined_suboperation(dut):
+    # The current OUT implementation ignores bits the assembler emits as zero.
+    # This is a decoder distinction, not a promise of portable noncanonical code.
+    await check_flash_trace(dut, {0: 0x1196, 1: 0x631F, 2: 0x6400},
+                            [(0, 0), (1, 0), (2, 0x96)])
+
+
+@cocotb.test()
+async def warm_reset_at_boundary_and_mid_ram_frame(dut):
+    # JZ/JC would go off-trace if reset left either flag set. OUT R2 exposes
+    # stale register state before CMPI sets both flags and LD updates R2.
+    words = (0x900C, 0xB00C, 0x6320, 0x3000, 0x42E1, 0x6320, 0x1196, 0x51E1, 0x6400)
+    initial = bytearray(256)
+    initial[0xE0:0xE3] = bytes.fromhex('5A A7 A5')
+    bench = StopBench(dut, words, initial)
+    await bench.start()
+
+    async def through_load_fetch(start):
+        for pc in range(5):
+            await bench.fetch(start + pc, pc)
+            assert int(dut.uo_out.value) == 0, 'reset must clear OUT and R2'
+        return start + 5
+
+    async def through_store_fetch(load_index, expected):
+        load = await bench.frame(load_index)
+        assert load.device == 'ram' and load.header == bytes.fromhex('03 00 00 E1')
+        assert not load.aborted and load.pulses == len(load.falls_ps) == 40
+        for pc in range(5, 8):
+            await bench.fetch(load_index + pc - 4, pc)
+            if pc == 6:
+                assert int(dut.uo_out.value) == expected, 'unexpected completed LD result'
+        return load_index + 4
+
+    async def abort_frame(index, pulse, header):
+        active = await bench.ram_pulse(pulse)
+        assert active.header == header
+        pins = int(dut.uio_out.value)
+        dut.rst_n.value = 0
+        await Timer(5, unit='ns')
+        assert int(dut.uio_out.value) == pins, 'reset changed SPI before sampling edge'
+        await bench.tick()
+        bench.idle(0)
+        frame = await bench.frame(index)
+        assert frame is active and frame.aborted, 'in-flight RAM frame was not marked aborted'
+        assert frame.pulses == len(frame.falls_ps) == pulse
+        await bench.stay_idle(index + 1, 0, cycles=3)
+        dut.rst_n.value = 1
+
+    load_index = await through_load_fetch(0)
+    await abort_frame(load_index, 35, bytes.fromhex('03 00 00 E1'))  # 3 data bits, not a byte
+    load_index = await through_load_fetch(load_index + 1)
+    store_index = await through_store_fetch(load_index, 0xA7)
+    await bench.ram_pulse(40)
+    dut.ui_in.value = 0x40
+    store = await bench.frame(store_index)
+    assert store.device == 'ram' and not store.aborted
+    assert store.mosi_bytes == bytes.fromhex('02 00 00 E1 96')
+    await bench.stay_idle(store_index + 1, 0xA7)
+    await bench.reset()  # orderly reset: the final frame already completed normally
+    dut.ui_in.value = 0
+    assert bench.ram.data[0xE0:0xE3] == bytes.fromhex('5A 96 A5')
+
+    load_index = await through_load_fetch(store_index + 1)
+    store_index = await through_store_fetch(load_index, 0x96)
+    await abort_frame(store_index, 35, bytes.fromhex('02 00 00 E1'))
+    # An interrupted store has no portable rollback guarantee (ADR 0002).
+    await through_load_fetch(store_index + 1)
+    await bench.close()
