@@ -65,9 +65,9 @@ async def run_trace(dut, image, trace, *, ui=0, initial=bytes(256), final=None, 
         bins[step.op] += 1
         elapsed = clocks(flash.start_ps, end)
         continuation = flash.continuation_address is not None
-        # Uninterrupted trace: only a header-bearing MOV, away from wrap,
-        # retires on the trailing fall; the adjacent word must share that CS.
-        pair = not continuation and step.op == 'MOV' and step.pc != 0xFFF
+        # Uninterrupted trace: only fresh MOV/LDI away from wrap retire
+        # on the trailing fall and share CS with the adjacent word.
+        pair = not continuation and step.op in ('MOV', 'LDI') and step.pc != 0xFFF
         if successor is not None:
             assert (successor.continuation_address is not None) == pair, 'wrong fresh/continued fetch'
         expected = (49 if step.op == 'HLT' else 48 if pair else
@@ -147,11 +147,11 @@ async def assembled_ram_round_trip(dut):
 async def paired_ram_and_halt_cycle_counts(dut):
     # Each MOV opens a pair. Independently time ST, LD and HLT from fall 48,
     # including the actual RAM frames/recovery or the start of sustained idle.
-    words = (0x1096, 0x0510, 0x51E1, 0x0520, 0x43E1, 0x6330, 0x0531, 0x6400)
+    words = (0x2096, 0x0510, 0x51E1, 0x0520, 0x43E1, 0x6330, 0x0531, 0x6400)
     final = bytearray(256)
     final[0xE1] = 0x96
     _, outputs = await run_trace(dut, words, [
-        Step(0, 'LDI'), Step(1, 'MOV'),
+        Step(0, 'ADDI'), Step(1, 'MOV'),
         Step(2, 'ST abs', ram=(bytes.fromhex('02 00 00 E1 96'), b'')),
         Step(3, 'MOV'), Step(4, 'LD abs', ram=(bytes.fromhex('03 00 00 E1'), b'\x96')),
         Step(5, 'OUT', 0x96), Step(6, 'MOV', 0x96), Step(7, 'HLT', 0x96),
@@ -355,10 +355,12 @@ HALT_BOUND = 2 + 1 + LONGEST_INSTRUCTION_AND_RECOVERY
 
 
 @cocotb.test(timeout_time=12, timeout_unit='ms')
-async def halt_request_phase_sweep(dut):
-    # LDI R0,96; ST [E1]; LD R1,[E1]; OUT R1; HLT. If the request
-    # misses the boundary after ST, the equally long LD must drain too.
-    bench = StopBench(dut, (0x1096, 0x50E1, 0x41E1, 0x6310, 0x6400))
+@cocotb.parametrize(continued=[False, True])
+async def halt_request_phase_sweep(dut, continued):
+    # ADDI seeds a fresh ST; LDI seeds a continued ST. A missed boundary
+    # must still drain the following full 94-clock fresh load in both cases.
+    store_clocks = 62 if continued else LONGEST_INSTRUCTION_AND_RECOVERY
+    bench = StopBench(dut, (0x1096 if continued else 0x2096, 0x50E1, 0x41E1, 0x6310, 0x6400))
     await bench.start()
     phases = 0
     worst_ps = 0
@@ -378,23 +380,34 @@ async def halt_request_phase_sweep(dut):
         await bench.fetch(start, pc)
         frame = await check_ram(start + 1, write=pc == 1)
         flash = bench.monitor.frames[start]
-        assert clocks(flash.start_ps, frame.end_ps) + 2 <= LONGEST_INSTRUCTION_AND_RECOVERY
+        assert (flash.continuation_address is not None) == (pc == 1 and continued)
+        assert clocks(flash.start_ps, frame.end_ps) + 2 == (
+            store_clocks if pc == 1 else LONGEST_INSTRUCTION_AND_RECOVERY)
         return frame
 
-    for cycle in range(LONGEST_INSTRUCTION_AND_RECOVERY):
+    async def tick_at_store_start(base):
+        if continued:
+            for _ in range(60):
+                await bench.tick()
+                frame = bench.monitor.active
+                if frame and frame.device == 'flash' and len(frame.falls_ps) == 48:
+                    return  # fall 48, not a CS transition
+        else:
+            await bench.fetch(base, 0)
+            for _ in range(10):
+                await bench.tick()
+                frame = bench.monitor.active
+                if frame and frame.device == 'flash':
+                    return
+        raise AssertionError('ST fetch did not start')
+
+    for cycle in range(store_clocks):
         for phase_ns in (10, 90):  # both sides of the CPU rising-edge aperture
             context = f'request at ST fetch + {cycle} clocks, {phase_ns} ns'
             base = len(bench.monitor.frames)
             bench.ram.data[0xE1] = 0x5A  # ensure the store must commit each time
             dut.ui_in.value = 0x80  # leave debug on to identify the retired PC
-            await bench.fetch(base, 0)
-            for _ in range(10):
-                await bench.tick()
-                if bench.monitor.active is not None:
-                    assert bench.monitor.active.device == 'flash'
-                    break
-            else:
-                raise AssertionError('ST fetch did not start')
+            await tick_at_store_start(base)
 
             delay_ns = cycle * 100 + phase_ns - 10  # tick() is already 10 ns past clk rise
             if delay_ns:
@@ -405,8 +418,8 @@ async def halt_request_phase_sweep(dut):
             await Timer(HALT_BOUND * CLOCK_PS, unit='ps')
             # Asserted after edge `cycle`: first synchronizer sample on
             # cycle+1, second on cycle+2, usable by the boundary on cycle+3.
-            # Independently predict whether the LD select at cycle 94 is blocked.
-            pc = 2 if cycle + 3 <= LONGEST_INSTRUCTION_AND_RECOVERY else 3
+            # Independently predict whether the next (fresh LD) select is blocked.
+            pc = 2 if cycle + 3 <= store_clocks else 3
             count = base + (3 if pc == 2 else 5)
             assert len(bench.monitor.frames) == count, f'{context}: expected stop at PC {pc}'
             bench.idle(pc)  # correct next PC, deselected and no active transaction
@@ -415,7 +428,7 @@ async def halt_request_phase_sweep(dut):
             if pc == 3:
                 last = await check_access(base + 3, 2)
                 assert clocks(bench.monitor.frames[base + 1].start_ps,
-                              bench.monitor.frames[base + 3].start_ps) <= LONGEST_INSTRUCTION_AND_RECOVERY
+                              bench.monitor.frames[base + 3].start_ps) == store_clocks
             assert bench.ram.data[0xE1] == 0x96, context
             latency_ps = last.end_ps + 2 * CLOCK_PS - request_ps  # include full deselected recovery
             assert 0 <= latency_ps <= HALT_BOUND * CLOCK_PS, context
@@ -433,7 +446,7 @@ async def halt_request_phase_sweep(dut):
             await bench.reset()
 
     assert outcomes.keys() == {2, 3}, 'sweep did not hit both sides of the halt boundary'
-    dut._log.info('Boundary halt: %d phases, stopped at PCs %s; worst to recovered idle '
-                  '%g clocks (%g us), bound %d clocks', phases, dict(outcomes),
+    dut._log.info('Boundary halt (%d-clock ST): %d phases, stopped at PCs %s; worst to recovered idle '
+                  '%g clocks (%g us), bound %d clocks', store_clocks, phases, dict(outcomes),
                   worst_ps / CLOCK_PS, worst_ps / 1_000_000, HALT_BOUND)
     await bench.close()

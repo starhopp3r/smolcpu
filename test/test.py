@@ -12,8 +12,8 @@ from spi_pins import SpiPins
 async def first_instruction_word_program(dut):
     # Spec's LDI R1,0x2A; OUT R1; HLT, independent of the assembler.
     image = bytes.fromhex('11 2A 63 10 64 00')
-    headers = [bytes.fromhex(h) for h in ('03 00 00 00', '03 00 00 02', '03 00 00 04')]
-    monitor = SpiMonitor()
+    headers = [bytes.fromhex(h) for h in ('03 00 00 00', '03 00 00 04')]
+    monitor = CpuSpiMonitor()
     stop = Event()
 
     async def tick():
@@ -31,12 +31,16 @@ async def first_instruction_word_program(dut):
             if len(monitor.frames) >= first_frame + 3:
                 break
         frames = monitor.frames[first_frame:]
-        assert [f.header for f in frames] == headers
-        for frame, offset in zip(frames, (0, 2, 4)):
+        assert len(frames) == 3
+        for pc, frame in enumerate(frames):
+            check_fetch_word(frame, pc)
+        raw = monitor.physical.frames[(first_frame // 3) * 2:]
+        assert [f.header for f in raw] == headers
+        for frame, data, pulses in zip(raw, (image[:4], image[4:]), (64, 48)):
             assert (frame.device, frame.pulses, len(frame.falls_ps), frame.aborted) == (
-                'flash', 48, 48, False)
+                'flash', pulses, pulses, False)
             assert frame.miso_bits[32:] == [
-                (byte >> bit) & 1 for byte in image[offset:offset + 2] for bit in range(7, -1, -1)
+                (byte >> bit) & 1 for byte in data for bit in range(7, -1, -1)
             ]
         # Stay stopped longer than an entire fetch; check both completed and active frames.
         for _ in range(60):
@@ -241,7 +245,7 @@ async def check_ram_program(dut, program, expected_ram_frames, expected_out, ini
     image = b''.join(word.to_bytes(2, 'big') for word in program)
     ram = RamA(initial, delay_ps=delay_ps)
     final_ram = bytes(writes.get(addr, byte) for addr, byte in enumerate(ram.data))
-    monitor = SpiMonitor()
+    monitor = CpuSpiMonitor()
     stop = Event()
 
     async def tick():
@@ -270,8 +274,7 @@ async def check_ram_program(dut, program, expected_ram_frames, expected_out, ini
     index = 0
     for pc in range(len(program)):
         flash = await next_frame(index)
-        assert flash.device == 'flash' and not flash.aborted
-        assert flash.header == b'\x03' + (2 * pc).to_bytes(3, 'big')
+        check_fetch_word(flash, pc)
         assert flash.recovery_ps is None or flash.recovery_ps >= 100_000
         if pc in expected_out:
             assert int(dut.uo_out.value) == expected_out[pc], f'OUT before word {pc}'
@@ -448,7 +451,7 @@ class StopBench:
 
 @cocotb.test(timeout_time=50, timeout_unit='us')
 async def mov_continues_one_adjacent_flash_word(dut):
-    bench = StopBench(dut, (0x10A5, 0x0510, 0x6310, 0x6400))
+    bench = StopBench(dut, (0x20A5, 0x0510, 0x6310, 0x6400))  # ADDI leaves MOV fresh
     await bench.start()
     await bench.fetch(0, 0)
     await bench.fetch(1, 1)
@@ -464,15 +467,42 @@ async def mov_continues_one_adjacent_flash_word(dut):
     await bench.close()
 
 
+@cocotb.test(timeout_time=100, timeout_unit='us')
+async def ldi_continues_once_and_preserves_flags(dut):
+    # CMPI R0,0 sets Z=C=1. For each destination a fresh LDI is followed
+    # by another LDI to a different register, then OUT of the first one.
+    # That third word must have a new header, even though word two is LDI.
+    words = (0x3000, 0x1096, 0x115A, 0x6300, 0x11A5, 0x1269, 0x6310,
+             0x123C, 0x13C3, 0x6320, 0x13E1, 0x100F, 0x6330,
+             0x900F, 0x6400, 0xB011, 0x6400, 0x6400)
+    bench = StopBench(dut, words)
+    await bench.start()
+    for index, pc in enumerate((*range(14), 15, 17)):
+        await bench.fetch(index, pc)
+        frame = bench.monitor.frames[index]
+        assert (frame.continuation_address is not None) == (pc in (2, 5, 8, 11)), (
+            f'word {pc}: expected exactly one adjacent word after fresh LDI')
+        if pc in (4, 7, 10, 13):
+            assert int(dut.uo_out.value) == {4: 0x96, 7: 0xA5, 10: 0x3C, 13: 0xE1}[pc]
+    await bench.stay_idle(16, 0xE1)
+    raw = bench.monitor.physical.frames
+    pairs = [frame for frame in raw if frame.pulses == 64]
+    assert [frame.byte_address for frame in pairs] == [2, 8, 14, 20]
+    for frame, pc in zip(pairs, (1, 4, 7, 10)):
+        assert frame.miso_bits[32:] == [int(bit) for word in words[pc:pc + 2] for bit in f'{word:016b}']
+    await bench.close()
+
+
 @cocotb.test(timeout_time=200, timeout_unit='us')
-async def paired_fetch_halt_resume_and_reset(dut):
-    # MOV R1,R0; ST R1,[E1]. Assert halt on both sides of the fast boundary:
-    # one case suppresses the continuation, the other must drain the store.
-    bench = StopBench(dut, (0x10A5, 0x0510, 0x51E1, 0x6310, 0x6400))
+@cocotb.parametrize(starter=[0x0510, 0x11A5])
+async def paired_fetch_halt_resume_and_reset(dut, starter):
+    # Fresh MOV R1,R0 or LDI R1,A5; ST R1,[E1]. Requests on both sides
+    # of the fast boundary must suppress the continuation or drain the store.
+    bench = StopBench(dut, (0x20A5, starter, 0x51E1, 0x6310, 0x6400))
     await bench.start()
     # At rise 47 the raw level changes in time for only the first sampling
     # stage before the decision; using raw HALT or ui_meta would stop too soon.
-    for pulse, stop_pc in ((44, 2), (47, 3), (49, 3)):
+    for pulse, stop_pc in ((44, 2), (46, 2), (47, 3), (49, 3)):
         base = len(bench.monitor.frames)
         bench.ram.data[0xE1] = 0x5A
         dut.ui_in.value = 0x80
@@ -484,9 +514,17 @@ async def paired_fetch_halt_resume_and_reset(dut):
             if f and f.pulses == pulse:
                 break
         else:
-            raise AssertionError('MOV boundary not reached')
+            raise AssertionError('pairing boundary not reached')
         dut.ui_in.value = 0xC0
-        for _ in range(97):
+        checked_edges = 0
+        if pulse == 47:
+            assert int(dut.uo_out.value) == 1
+            await bench.tick()  # fall 47: only ui_meta has sampled HALT
+            assert int(dut.uo_out.value) == 1
+            await bench.tick()  # fall 48: retire, even as ui_sync samples HALT
+            assert int(dut.uo_out.value) == 2, 'PC must advance at the pairing edge'
+            checked_edges = 2
+        for _ in range(97 - checked_edges):
             await bench.tick()
         n = base + (2 if stop_pc == 2 else 4)
         await bench.stay_idle(n, stop_pc, cycles=4)
@@ -511,17 +549,20 @@ async def paired_fetch_halt_resume_and_reset(dut):
     dut.rst_n.value = 1
     await bench.tick()
     bench.idle(0)
+    await bench.tick()
+    assert int(dut.uio_out.value) == 0xF0, 'expected first flash select on edge two'
     await bench.fetch(base + 3, 0)
     await bench.close()
 
 
 @cocotb.test(timeout_time=80, timeout_unit='us')
-async def upper_address_bits_and_mov_at_wrap_refetch(dut):
+@cocotb.parametrize(wrap_word=[0x0510, 0x11A5])
+async def upper_address_bits_and_pair_opcode_at_wrap_refetch(dut, wrap_word):
     # Walk the upper address lines one at a time. Return to zero with a
     # changed flag so that running the wrap successor is externally visible.
     words = {0: 0x9004, 1: 0x8200, 4: 0x6310, 5: 0x6400,
              0x200: 0x8400, 0x400: 0x8800, 0x800: 0x10A5,
-             0x801: 0x30A5, 0x802: 0x8FFF, 0xFFF: 0x0510}
+             0x801: 0x30A5, 0x802: 0x8FFF, 0xFFF: wrap_word}
     pcs = (0, 1, 0x200, 0x400, 0x800, 0x801, 0x802, 0xFFF, 0, 4, 5)
     await check_flash_trace(dut, words, [(pc, 0xA5 if pc == 5 else 0) for pc in pcs])
 

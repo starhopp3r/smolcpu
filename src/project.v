@@ -45,6 +45,8 @@ module tt_um_starhopp3r_smolcpu (
   // Register-register and register-indirect forms use the low-byte Rd field.
   wire low_rd = (instruction[15:12] == 4'h0) || (instruction[15:12] == 4'h6);
   wire [1:0] decode_rd = low_rd ? instruction[5:4] : instruction[9:8];
+  wire fresh_mov = (instruction[15:8] == 8'h05);
+  wire fresh_ldi = (instruction[15:12] == 4'h1);
   reg [3:0] rd_select;
   // Keep instruction and register-select muxes off the MOSI output path.
   reg [7:0] data_address, store_byte;
@@ -147,13 +149,14 @@ module tt_um_starhopp3r_smolcpu (
           bit_count  <= 6'd0;
           state      <= TRANSFER;
         end
-        // A MOV can retire on the trailing fall of its last data bit.
-        // The next 16 clocks then read the adjacent word in this same frame.
+        // A fresh MOV or LDI can retire on the trailing fall of bit 48.
+        // The next 16 clocks read the adjacent word in this same frame.
         // Never speculate over a control decision or wrap; no third word.
         TRANSFER: if (ram_cs_n && bit_count == 6'd47 &&
-                      instruction[15:8] == 8'h05 && !ui_sync[6] && !(&word_pc)) begin
+                      (fresh_mov || fresh_ldi) && !ui_sync[6] && !(&word_pc)) begin
           for (r = 0; r < 4; r = r + 1)
-            if (instruction[5:4] == r[1:0]) gpr[r] <= gpr[instruction[1:0]];
+            if (decode_rd == r[1:0])
+              gpr[r] <= fresh_ldi ? instruction[7:0] : gpr[instruction[1:0]];
           word_pc <= word_pc + 12'd1;
           bit_count <= 6'd48;
         end else if (ram_cs_n ? (bit_count == 6'd47 || bit_count == 6'd63) : bit_count == 6'd39) begin

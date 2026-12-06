@@ -232,8 +232,9 @@ class SpiMonitor:
         limit = (64 if self.allow_pair else 48) if frame.device == 'flash' else 40
         require(n <= limit, 'extra SCK rising edge')
         if n == 49:
-            require(frame.miso_bits[32:40] == [0, 0, 0, 0, 0, 1, 0, 1]
-                    and frame.byte_address < 0x1FFE, 'continuation after non-MOV or wrap')
+            opcode_bits = frame.miso_bits[32:40]
+            require((opcode_bits == [0, 0, 0, 0, 0, 1, 0, 1] or opcode_bits[:4] == [0, 0, 0, 1])
+                    and frame.byte_address < 0x1FFE, 'continuation after non-MOV/LDI or wrap')
         if n <= 32 or frame.header[0] == 2:
             if self.mosi_change_ps is not None:
                 require(now_ps - self.mosi_change_ps >= 2000, 'MOSI setup below 2 ns')
